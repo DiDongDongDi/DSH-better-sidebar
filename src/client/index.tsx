@@ -25,6 +25,7 @@ import { registerBottomToggle } from './sidebar/bottom-toggle.tsx'
 import { ContextDiagnosticsHost, createContextDiagnosticsHost, registerContextDiagnosticsUI } from './context-diagnostics-ui.tsx'
 import { createNativeSurface } from './native/surface.ts'
 import { isTargetAvailable, openInterceptedLink, registerLinkInterception, shouldTakeOverLink } from './link-intercept.ts'
+import { registerImagePreview } from './image-preview.ts'
 import { registerImeGuard } from './ime-guard.ts'
 import { registerQuoteSource } from './selection-quote.ts'
 import { IconSideCardNav } from './icons.tsx'
@@ -399,6 +400,22 @@ export function apply(ctx: Context): void {
         unmount()
       }
     }, 'dsh-better-sidebar: sidebar mount')
+
+    // Click-to-enlarge images in plugin-drawn Markdown. Registered BEFORE the
+    // link interception below: an image may sit inside an `<a href>` (a saved
+    // sidechat image), and `defaultPrevented` is what keeps the link takeover
+    // from opening a second surface for the same click.
+    ctx.effect(
+      () => {
+        try {
+          return registerImagePreview()
+        } catch (error) {
+          fail('image preview', error)
+          return () => {}
+        }
+      },
+      'dsh-better-sidebar: markdown image preview',
+    )
 
     ctx.effect(
       () => {

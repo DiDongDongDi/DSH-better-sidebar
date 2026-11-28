@@ -2770,3 +2770,100 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ── Fullscreen image preview (image-preview.ts) ──────────────────────────
+   A body-level dialog, NOT a child of the workbench: it has to cover the
+   whole window. Same app-region reset as .mermaidModal — the shell makes every
+   direct body child `no-drag`, which would otherwise swallow every click on
+   this overlay plus the native window-drag strip under it (#805). Every paint
+   value is a host skin token, so the mask and chrome read in both themes. */
+.imagePreviewOverlay {
+  position: fixed;
+  inset: 0;
+  -webkit-app-region: initial !important;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--dsw-alias-bg-mask-1);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+}
+
+/* `top` is written inline (it clears the shell's native control band). */
+.imagePreviewToolbar {
+  position: absolute;
+  right: 16px;
+  display: flex;
+  gap: 8px;
+  z-index: 10;
+  -webkit-app-region: initial !important;
+}
+
+.imagePreviewButton {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-strong-13);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-app-region: initial !important;
+}
+
+.imagePreviewButton:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* The whole viewport is the pan surface; the enlarged image is clipped here,
+   so zooming never grows the backdrop and a click on empty space still closes. */
+.imagePreviewStage {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: grab;
+}
+
+.imagePreviewStage:active {
+  cursor: grabbing;
+}
+
+.imagePreviewImage {
+  max-width: 92vw;
+  max-height: 86vh;
+  object-fit: contain;
+  transform-origin: center center;
+  user-select: none;
+  -webkit-user-drag: none;
+  cursor: grab;
+}
+
+.imagePreviewHint {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxxs-11);
+  pointer-events: none;
+}
+
+.imagePreviewError {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 8px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+}
