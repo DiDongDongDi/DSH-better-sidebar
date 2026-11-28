@@ -411,6 +411,8 @@ export const ar: Record<string, string> = {
   settingsPopup: 'إعدادات الميزة',
   settingsViewerCatchAll: 'شامل: أي ملف',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'مجلد صور Obsidian',
+  settingsMarkdownImageDirDesc: 'يُحل ![[name.png]] داخل هذا المجلد. المسار النسبي يُحسب من جذر المشروع (الافتراضي images) والمسار المطلق يُستخدم كما هو',
   viewerCode: 'كود',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

@@ -425,6 +425,8 @@ export const zhHK: Record<string, string> = {
   settingsPopup: '功能設定',
   settingsViewerCatchAll: '兜底：任意檔案',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Obsidian 圖片目錄',
+  settingsMarkdownImageDirDesc: '把 ![[檔名.png]] 解析到這個目錄。相對路徑相對目前專案根（預設 images），絕對路徑原樣使用',
   viewerCode: '程式碼',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

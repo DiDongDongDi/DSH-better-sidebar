@@ -410,6 +410,8 @@ export const tr: Record<string, string> = {
   settingsPopup: 'Özellik ayarları',
   settingsViewerCatchAll: 'Hepsi yakala: herhangi bir dosya',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Obsidian resim dizini',
+  settingsMarkdownImageDirDesc: '![[ad.png]] bu dizinde aranır. Göreli yol proje kökünden hesaplanır (varsayılan images); mutlak yol olduğu gibi kullanılır',
   viewerCode: 'Kod',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

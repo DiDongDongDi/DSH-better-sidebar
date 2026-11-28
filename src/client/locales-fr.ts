@@ -403,6 +403,8 @@ export const fr: Record<string, string> = {
   settingsPopup: 'Réglages de la fonctionnalité',
   settingsViewerCatchAll: 'Par défaut : n’importe quel fichier',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Dossier images Obsidian',
+  settingsMarkdownImageDirDesc: '![[nom.png]] est résolu dans ce dossier. Un chemin relatif part de la racine du projet (défaut images) ; un chemin absolu est utilisé tel quel',
   viewerCode: 'Code',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

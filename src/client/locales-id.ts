@@ -408,6 +408,8 @@ export const id: Record<string, string> = {
   settingsPopup: 'Pengaturan fitur',
   settingsViewerCatchAll: 'Catch-all: berkas apa pun',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Folder gambar Obsidian',
+  settingsMarkdownImageDirDesc: '![[nama.png]] dicari di folder ini. Path relatif dihitung dari akar proyek (bawaan images); path absolut dipakai apa adanya',
   viewerCode: 'Kode',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

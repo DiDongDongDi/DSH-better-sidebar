@@ -2,6 +2,11 @@
 
 > 本文档收录 dsh-better-sidebar 的完整发布历史（最新版摘要见 [README](README_ZH.md)；同步发布于 [GitHub Releases](https://github.com/omdsh-dev/DSH-better-sidebar/releases)）。
 
+### v0.32.2
+
+- 🖼 **Markdown 能渲染 Obsidian 图片嵌入**：`![[2026-11-28-图.png]]` 会到配置的目录里找图，默认是当前项目根下的 `images`。相对路径相对项目根，绝对路径（含 `~/`）原样作为目录；`![[子目录/图.png]]` 接在该目录后面，`|说明` 成为替代文本，离开该目录的 `../` 与代码块里的示例保持原文。设置在「侧边卡片 → 文件预览 → Markdown」。编辑器预览、变更阅读视图和侧边对话共用这一条解析。
+  - 🧪 测试：`tests/markdown-obsidian.spec.ts`、`tests/prefs.spec.ts`。
+
 ### v0.32.1
 
 - 🧩 **适配 DSH 0.2.2-rc.2**：插件基线抬到 0.2.2 线的最新 RC，同时跟上这一版宿主的客户端契约与团队服务。

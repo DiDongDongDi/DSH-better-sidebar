@@ -410,6 +410,8 @@ export const hi: Record<string, string> = {
   settingsPopup: 'सुविधा सेटिंग्स',
   settingsViewerCatchAll: 'कैच-ऑल: कोई भी फ़ाइल',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Obsidian छवि निर्देशिका',
+  settingsMarkdownImageDirDesc: '![[name.png]] इसी निर्देशिका में खोजी जाती है। सापेक्ष पथ प्रोजेक्ट रूट से जुड़ता है (डिफ़ॉल्ट images); निरपेक्ष पथ ज्यों का त्यों रहता है',
   viewerCode: 'कोड',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

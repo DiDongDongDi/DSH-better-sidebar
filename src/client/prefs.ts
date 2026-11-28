@@ -14,6 +14,7 @@ import {
   SIDEBAR_PREFS_DEFAULTS,
   SIDECHAT_PREFS_ID,
   SIDECHAT_SUBMIT_KEY_SETTING,
+  parseMarkdownImageDir,
   parseSidechatSubmitKey,
   type SidebarPrefs,
   type SidechatSubmitKey,
@@ -84,6 +85,7 @@ export function parsePrefs(value: unknown): SidebarPrefs {
     customCss: typeof record.customCss === 'string'
       ? record.customCss
       : SIDEBAR_PREFS_DEFAULTS.customCss,
+    markdownImageDir: parseMarkdownImageDir(record.markdownImageDir),
     htmlViewerNoSandbox: typeof record.htmlViewerNoSandbox === 'boolean'
       ? record.htmlViewerNoSandbox
       : SIDEBAR_PREFS_DEFAULTS.htmlViewerNoSandbox,

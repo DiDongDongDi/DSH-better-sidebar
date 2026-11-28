@@ -412,6 +412,8 @@ export const pl: Record<string, string> = {
   settingsPopup: 'Ustawienia funkcji',
   settingsViewerCatchAll: 'Zapasowy: dowolny plik',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Katalog obrazów Obsidian',
+  settingsMarkdownImageDirDesc: '![[nazwa.png]] jest szukane w tym katalogu. Ścieżka względna liczy się od korzenia projektu (domyślnie images); ścieżka bezwzględna jest używana bez zmian',
   viewerCode: 'Kod',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

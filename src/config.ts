@@ -17,6 +17,7 @@
 import z from '@deepseek-ai/schemastery'
 import {
   EXPLORER_EXCLUDE_DEFAULTS,
+  MARKDOWN_IMAGE_DIR_DEFAULT,
   type SidebarPrefs,
 } from './prefs-shared.ts'
 
@@ -112,6 +113,7 @@ export const PrefsSchema: z<SidebarPrefs> = z.object({
   editorGitGutter: z.boolean().default(true),
   explorerExclude: z.array(z.string()).default([...EXPLORER_EXCLUDE_DEFAULTS]),
   customCss: z.string(),
+  markdownImageDir: z.string().default(MARKDOWN_IMAGE_DIR_DEFAULT),
   htmlViewerNoSandbox: z.boolean().default(false),
   htmlViewerDefaultUnsafe: z.boolean().default(false),
   // Per-feature enable switches are OPEN maps (any tab/viewer id, built-in or

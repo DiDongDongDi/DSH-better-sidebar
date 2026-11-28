@@ -396,6 +396,8 @@ export const de: Record<string, string> = {
   settingsPopup: 'Funktionseinstellungen',
   settingsViewerCatchAll: 'Catch-all: beliebige Datei',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Obsidian-Bildordner',
+  settingsMarkdownImageDirDesc: '![[name.png]] wird in diesem Ordner aufgelöst. Ein relativer Pfad gilt ab dem Projektroot (Standard images), ein absoluter Pfad unverändert',
   viewerCode: 'Code',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

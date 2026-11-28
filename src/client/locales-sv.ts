@@ -393,6 +393,8 @@ export const sv: Record<string, string> = {
   settingsPopup: 'Funktionsinställningar',
   settingsViewerCatchAll: 'Fånga alla: alla filer',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Obsidian-bildkatalog',
+  settingsMarkdownImageDirDesc: '![[namn.png]] hämtas från den här katalogen. En relativ sökväg räknas från projektroten (standard images); en absolut sökväg används som den är',
   viewerCode: 'Kod',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

@@ -83,6 +83,7 @@ import { SIDECHAT_IMAGE_MEDIA_TYPES } from '../sidechat-images.ts'
 import { SidechatAssistantRow, type SidechatRowSurfaceBinding } from './SidechatAssistantRow.tsx'
 import { SidechatAttachments } from './SidechatAttachments.tsx'
 import { rewriteProseLocalImageUrls } from './markdown-images.ts'
+import { rewriteObsidianImageEmbeds } from './markdown-obsidian.ts'
 import { hostTransportBase } from './desktop-env.ts'
 import { baseName, resolveSidebarPath } from './paths.ts'
 import { openSidebarFile } from './sidebar-file.ts'
@@ -119,7 +120,7 @@ import { useSidechatPush } from './use-sidechat-push.ts'
 import { t } from './locales.ts'
 import type { SessionScope } from './api.ts'
 import type { SidebarTab } from './state.ts'
-import { SIDECHAT_SUBMIT_KEY_DEFAULT, type SidechatSubmitKey } from '../prefs-shared.ts'
+import { MARKDOWN_IMAGE_DIR_DEFAULT, SIDECHAT_SUBMIT_KEY_DEFAULT, type SidechatSubmitKey } from '../prefs-shared.ts'
 import css from './SideChatView.module.css'
 
 /**
@@ -937,8 +938,12 @@ export function SideChatView(props: {
    *  `sidechatSubmitKeyOf` in prefs.ts); absent reads the default, which keeps
    *  every existing composition unchanged. */
   submitKey?: SidechatSubmitKey
+  /** Obsidian image directory. Absent (older callers, specs) uses `images`
+   *  under the session project root. */
+  imageDir?: string
 }): React.ReactNode {
   const { ctx, scope, tab, visible } = props
+  const imageDir = props.imageDir ?? MARKDOWN_IMAGE_DIR_DEFAULT
   const submitKey = props.submitKey ?? SIDECHAT_SUBMIT_KEY_DEFAULT
   /** The main conversation's work-details preference, read live (see
    *  sidechat-work-details.ts): the two transcripts of one conversation must
@@ -1137,9 +1142,14 @@ export function SideChatView(props: {
    */
   const rewriteChatText = useCallback(
     (text: string): string => rewriteChatLinks(
-      rewriteProseLocalImageUrls(text, scope, scope.cwd, hostTransportBase()),
+      rewriteProseLocalImageUrls(
+        rewriteObsidianImageEmbeds(text, imageDir, scope.cwd),
+        scope,
+        scope.cwd,
+        hostTransportBase(),
+      ),
     ),
-    [rewriteChatLinks, scope],
+    [rewriteChatLinks, scope, imageDir],
   )
   /** The media URL base the rewrite bakes into image destinations. */
   const transportBase = hostTransportBase()
@@ -1160,8 +1170,9 @@ export function SideChatView(props: {
     void scope.sessionId
     void scope.cwd
     void transportBase
+    void imageDir
     return new WeakMap<object, { text: string; out: string }>()
-  }, [scope.sessionId, scope.cwd, transportBase])
+  }, [scope.sessionId, scope.cwd, transportBase, imageDir])
   const rewriteRow = useCallback((row: Extract<SidechatTranscriptRow, { text: string }>): string => {
     const cached = rewriteCache.get(row)
     if (cached !== undefined && cached.text === row.text) return cached.out

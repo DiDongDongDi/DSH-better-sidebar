@@ -19,6 +19,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { IconCloseOutlineRegular, IconFolderOpenOutlineRegular, IconRefreshOutlineRegular, IconRightUpOutlineRegular, IconShareOutlineRegular, MarkdownDelegateProvider, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { Context } from '../../context-types.ts'
+import { MARKDOWN_IMAGE_DIR_DEFAULT } from '../../prefs-shared.ts'
 import type { SessionScope } from '../api.ts'
 import { api, htmlUrl } from '../api.ts'
 import { hostHttpBase } from '../desktop-env.ts'
@@ -37,6 +38,7 @@ import { useGitDiffTarget } from '../diff/use-git-diff.ts'
 import { parseReadContent, parseReadLines, type FileOp } from './ops.ts'
 import { redactText } from '../redact.ts'
 import { createMarkdownPathImages } from '../markdown-images.ts'
+import { rewriteObsidianImageEmbeds } from '../markdown-obsidian.ts'
 import { markdownTextProps } from '../markdown-labels.tsx'
 import { createOpenInApp } from '../open-in-app.ts'
 import { useMarkdownSurface } from '../use-markdown-surface.ts'
@@ -172,7 +174,14 @@ export function PaneTabStrip(props: { tabs: readonly PaneTab[]; active: string; 
  *  owner's `pathImages` vocabulary, based on the PAGE base — the same shape the
  *  editor preview uses (see markdown-images.ts): a transport-origin http URL
  *  would be cross-site and rejected from the desktop shell's page. */
-function MdReadingView(props: { text: string; ctx: Context; scope: SessionScope; path: string; filePath: string }) {
+function MdReadingView(props: {
+  text: string
+  ctx: Context
+  scope: SessionScope
+  path: string
+  filePath: string
+  imageDir: string
+}) {
   const codeLabels = {
     copyLabel: t('copy'),
     copiedLabel: t('copied'),
@@ -187,9 +196,9 @@ function MdReadingView(props: { text: string; ctx: Context; scope: SessionScope;
     path: props.path,
   })
   const pathImages = createMarkdownPathImages(props.scope, props.filePath, hostHttpBase())
-  // The caller's link pass (surface.rewrite) is idempotent and leaves image
-  // destinations to the vocabulary above.
-  const text = surface.rewrite(props.text)
+  // Wiki embeds become absolute markdown images first; the link pass is
+  // idempotent and leaves those destinations for `pathImages` above.
+  const text = surface.rewrite(rewriteObsidianImageEmbeds(props.text, props.imageDir, props.scope.cwd))
   const hasMermaid = splitMermaidBlocks(text).some((block) => block.kind === 'mermaid')
   return (
     <div className={css.paneBody} ref={surface.surfaceRef}>
@@ -242,6 +251,8 @@ export interface DiffPaneProps {
   /** The active tab id; an id not listed lands on the built-in home. */
   activeTab?: string
   onSelectTab?(id: string): void
+  /** Obsidian image directory for a markdown content view. */
+  imageDir?: string
 }
 
 /** One tab's "nothing here" body — a page-level empty notice. */
@@ -249,7 +260,7 @@ function PaneEmpty({ text }: { text: string }) {
   return <div className={css.paneBody}><Notice kind="empty" tone="page">{text}</Notice></div>
 }
 
-export function DiffPane({ target, ctx, scope, height, onHeightCommit, onClose, onExpand, tabs, bodies, activeTab, onSelectTab }: DiffPaneProps) {
+export function DiffPane({ target, ctx, scope, height, onHeightCommit, onClose, onExpand, tabs, bodies, activeTab, onSelectTab, imageDir = MARKDOWN_IMAGE_DIR_DEFAULT }: DiffPaneProps) {
   // ── Git target loading (the shared loader: staged-side fallback, the
   //    untracked full-addition fallback, refresh by tick, fold cache). ─────
   const gitRef = target.kind === 'git' ? target.ref : null
@@ -564,7 +575,7 @@ export function DiffPane({ target, ctx, scope, height, onHeightCommit, onClose, 
       : contentView === 'html'
         ? <HtmlRenderPreview src={htmlRenderSrc} title={title} />
         : contentView === 'md'
-          ? <MdReadingView text={contentText} ctx={ctx} scope={scope} path={contentPath} filePath={contentAbs !== '' ? contentAbs : contentPath} />
+          ? <MdReadingView text={contentText} ctx={ctx} scope={scope} path={contentPath} filePath={contentAbs !== '' ? contentAbs : contentPath} imageDir={imageDir} />
           : gitWorktree !== null
             ? (gitContent.status === 'loading' || gitContent.status === 'idle'
               ? <div className={css.paneBody}><Notice kind="loading" tone="page">{t('loading')}</Notice></div>

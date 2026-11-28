@@ -401,6 +401,8 @@ export const it: Record<string, string> = {
   settingsPopup: 'Impostazioni della funzionalità',
   settingsViewerCatchAll: 'Raccoglitore: qualsiasi file',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Cartella immagini Obsidian',
+  settingsMarkdownImageDirDesc: '![[nome.png]] viene risolto in questa cartella. Un percorso relativo parte dalla radice del progetto (predefinito images); un percorso assoluto resta invariato',
   viewerCode: 'Codice',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

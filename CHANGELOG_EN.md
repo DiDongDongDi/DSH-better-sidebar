@@ -4,6 +4,11 @@
 >
 > 📝 The Chinese [CHANGELOG](./CHANGELOG.md) is the authoritative, item-by-item record; this file carries the English summaries and has historically lagged behind it. Where the two disagree, the Chinese one is current.
 
+### v0.32.2
+
+- 🖼 **Markdown renders Obsidian image embeds**: `![[2026-11-28-diagram.png]]` loads from a configurable directory, `images` under the project root by default. A relative setting joins that root; an absolute path (including `~/`) is the directory itself. `![[subdir/diagram.png]]` is relative to it, a `|caption` becomes the alt text, and a `../` that leaves the directory — or an example inside a code span — stays literal. Configure it under Side card → File viewers → Markdown. The editor preview, the changes reading view, and side chat share the resolution.
+  - 🧪 Tests: `tests/markdown-obsidian.spec.ts`, `tests/prefs.spec.ts`.
+
 ### v0.32.1
 
 - 🧩 **DSH 0.2.2-rc.2 support**: the plugin baseline moves to the newest 0.2.2 RC and follows that host's client contract and team service.

@@ -97,6 +97,7 @@ function SideChatTab(props: TabComponentProps) {
       tab={tab}
       visible={visible}
       submitKey={sidechatSubmitKeyOf(prefs)}
+      imageDir={prefs.markdownImageDir}
     />
   )
 }

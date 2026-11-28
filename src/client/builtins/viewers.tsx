@@ -61,6 +61,15 @@ export function builtinViewers(): readonly FileViewerDescriptor[] {
       icon: (size: number) => <IconMarkdownOutline16 size={size} />,
       exts: ['md', 'markdown'],
       fetchStrategy: 'fsRead',
+      settings: {
+        toggles: [{
+          key: 'markdownImageDir',
+          type: 'text',
+          title: () => t('settingsMarkdownImageDirTitle'),
+          desc: () => t('settingsMarkdownImageDirDesc'),
+          placeholder: 'images',
+        }],
+      },
       component: (props) => <LazyTextEditor {...props} />,
     },
     {

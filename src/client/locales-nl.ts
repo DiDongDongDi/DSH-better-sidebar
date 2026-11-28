@@ -408,6 +408,8 @@ export const nl: Record<string, string> = {
   settingsPopup: 'Functie-instellingen',
   settingsViewerCatchAll: 'Catch-all: elk bestand',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Obsidian-afbeeldingenmap',
+  settingsMarkdownImageDirDesc: '![[naam.png]] wordt in deze map opgezocht. Een relatief pad telt vanaf de projectroot (standaard images); een absoluut pad blijft zoals het is',
   viewerCode: 'Code',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

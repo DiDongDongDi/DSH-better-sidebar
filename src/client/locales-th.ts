@@ -410,6 +410,8 @@ export const th: Record<string, string> = {
   settingsPopup: 'การตั้งค่าคุณสมบัติ',
   settingsViewerCatchAll: 'Catch-all: ไฟล์ใดๆ',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'โฟลเดอร์รูป Obsidian',
+  settingsMarkdownImageDirDesc: '![[name.png]] จะถูกหาจากโฟลเดอร์นี้ เส้นทางสัมพัทธ์คิดจากรากโปรเจกต์ (ค่าเริ่มต้น images) เส้นทางสัมบูรณ์ใช้ตามที่กรอก',
   viewerCode: 'โค้ด',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

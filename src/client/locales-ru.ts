@@ -407,6 +407,8 @@ export const ru: Record<string, string> = {
   settingsPopup: 'Настройки функции',
   settingsViewerCatchAll: 'Универсальный: любой файл',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Каталог изображений Obsidian',
+  settingsMarkdownImageDirDesc: '![[имя.png]] ищется в этом каталоге. Относительный путь считается от корня проекта (по умолчанию images), абсолютный используется как есть',
   viewerCode: 'Код',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

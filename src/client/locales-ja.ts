@@ -410,6 +410,8 @@ export const ja: Record<string, string> = {
   settingsPopup: '機能設定',
   settingsViewerCatchAll: 'フォールバック：任意のファイル',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Obsidian 画像ディレクトリ',
+  settingsMarkdownImageDirDesc: '![[ファイル名.png]] をこのディレクトリから解決します。相対パスはプロジェクトルート基準（既定 images）、絶対パスはそのまま使います',
   viewerCode: 'コード',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

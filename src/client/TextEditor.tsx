@@ -32,6 +32,7 @@ import { api, htmlUrl, SidebarApiError } from './api.ts'
 import { hostHttpBase } from './desktop-env.ts'
 import { markdownPreviewSource } from './markdown-frontmatter.ts'
 import { createMarkdownPathImages } from './markdown-images.ts'
+import { rewriteObsidianImageEmbeds } from './markdown-obsidian.ts'
 import { rewriteLocalMarkdownLinks } from './markdown-navigation.ts'
 import { languageForPath } from './lang.ts'
 import { cmSurfaceTheme, CmThemeCompartment } from './cm-themes.ts'
@@ -902,11 +903,22 @@ export function TextEditor(props: FileViewerProps) {
 
   /** The markdown source the preview renders (draft wins over saved content). */
   const mdText = draft ?? content ?? ''
+  /** Obsidian image directory (Side card → Markdown). A settings write replaces
+   *  the string, which re-resolves `![[file.png]]` in the preview. */
+  const markdownImageDir = useSyncExternalStore(
+    useCallback((callback: () => void) => props.store.subscribe(callback), [props.store]),
+    useCallback(() => props.store.getSnapshot().prefs.markdownImageDir, [props.store]),
+  )
   /** Preview-only source with a closed leading YAML frontmatter block hidden.
    *  The raw `mdText` stays untouched for editing, saving, and selection line
    *  lookup. All preview renderers share this source so plain Markdown,
-   *  Mermaid, and documents containing raw HTML behave consistently. */
-  const previewMdText = markdown ? markdownPreviewSource(mdText) : mdText
+   *  Mermaid, and documents containing raw HTML behave consistently.
+   *  Obsidian image embeds are rewritten here, before the link pass and the
+   *  HTML split, so both the plain renderer and `MarkdownDocument` see a
+   *  standard image whose absolute path `pathImages` can serve. */
+  const previewMdText = markdown
+    ? rewriteObsidianImageEmbeds(markdownPreviewSource(mdText), markdownImageDir, scope.cwd)
+    : mdText
 
   // Re-apply the remembered preview scroll position whenever the preview
   // container mounts or its content changes (mode flip back to preview, or a

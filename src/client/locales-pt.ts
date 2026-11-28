@@ -393,6 +393,8 @@ export const pt: Record<string, string> = {
   settingsPopup: 'Configurações do recurso',
   settingsViewerCatchAll: 'Curinga: qualquer arquivo',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Pasta de imagens Obsidian',
+  settingsMarkdownImageDirDesc: '![[nome.png]] é resolvido nesta pasta. Um caminho relativo parte da raiz do projeto (padrão images); um caminho absoluto é usado como está',
   viewerCode: 'Código',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

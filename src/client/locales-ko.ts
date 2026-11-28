@@ -402,6 +402,8 @@ export const ko: Record<string, string> = {
   settingsPopup: '기능 설정',
   settingsViewerCatchAll: '폴백: 모든 파일',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Obsidian 이미지 디렉터리',
+  settingsMarkdownImageDirDesc: '![[파일명.png]] 를 이 디렉터리에서 찾습니다. 상대 경로는 프로젝트 루트 기준(기본 images)이고 절대 경로는 그대로 씁니다',
   viewerCode: '코드',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

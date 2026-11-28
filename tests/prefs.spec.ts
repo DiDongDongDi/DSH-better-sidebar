@@ -46,6 +46,7 @@ describe('side card preferences', () => {
         editorGitGutter: true,
         explorerExclude: ['.DS_Store', 'Thumbs.db'],
         customCss: '',
+        markdownImageDir: 'images',
         htmlViewerNoSandbox: false,
         htmlViewerDefaultUnsafe: false,
         tabsEnabled: {},
@@ -76,6 +77,7 @@ describe('side card preferences', () => {
         editorGitGutter: true,
         explorerExclude: ['.DS_Store', 'Thumbs.db'],
         customCss: '',
+        markdownImageDir: 'images',
         htmlViewerNoSandbox: false,
         htmlViewerDefaultUnsafe: false,
         tabsEnabled: {},
@@ -106,6 +108,7 @@ describe('side card preferences', () => {
         editorGitGutter: true,
         explorerExclude: ['.DS_Store', 'Thumbs.db'],
         customCss: '',
+        markdownImageDir: 'images',
         htmlViewerNoSandbox: false,
         htmlViewerDefaultUnsafe: false,
         tabsEnabled: {},
@@ -186,6 +189,13 @@ describe('side card preferences', () => {
     expect('workspaceFence' in await loadPrefs(wire({}))).toBe(false)
     expect('workspaceFence' in await loadPrefs(wire({ workspaceFence: true }))).toBe(false)
     expect('workspaceFence' in await loadPrefs(wire({ workspaceFence: false }))).toBe(false)
+  })
+
+  it('defaults the Obsidian image directory to images and keeps a real path', async () => {
+    expect((await loadPrefs(wire({}))).markdownImageDir).toBe('images')
+    expect((await loadPrefs(wire({ markdownImageDir: '  assets/img/  ' }))).markdownImageDir).toBe('assets/img')
+    expect((await loadPrefs(wire({ markdownImageDir: 'https://example.com/x' }))).markdownImageDir).toBe('images')
+    expect((await loadPrefs(wire({ markdownImageDir: '/var/vault/images' }))).markdownImageDir).toBe('/var/vault/images')
   })
 
   it('defaults customCss to the empty string; only a stored string survives', async () => {

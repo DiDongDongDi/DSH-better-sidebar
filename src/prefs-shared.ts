@@ -101,6 +101,13 @@ export interface SidebarPrefs {
    */
   customCss: string
   /**
+   * Directory Obsidian image embeds (`![[name.png]]`) resolve against.
+   * A relative value joins the session project root (the default `images`
+   * is `<project>/images`). An absolute path, or a `~/...` home path, is
+   * the directory itself. Empty and malformed values fall back to `images`.
+   */
+  markdownImageDir: string
+  /**
    * Whether the HTML previewer drops its sandboxed iframe. Sandbox ON (the
    * default) renders previewed HTML in an opaque-origin iframe that cannot
    * touch the GUI; turning it OFF runs the previewed page with the GUI's
@@ -214,6 +221,31 @@ export function parseSidechatSubmitKey(value: unknown): SidechatSubmitKey {
 /** The stock exclude list (VS Code ships a similar files.exclude default). */
 export const EXPLORER_EXCLUDE_DEFAULTS: readonly string[] = ['.DS_Store', 'Thumbs.db']
 
+/**
+ * Default directory for Obsidian image embeds, relative to the project root.
+ * `![[name.png]]` loads `<project>/images/name.png` until the user picks
+ * another directory in the Markdown viewer's settings.
+ */
+export const MARKDOWN_IMAGE_DIR_DEFAULT = 'images'
+
+/**
+ * The image directory a stored preference actually means. A blank, a
+ * non-string, a newline, or a URL falls back to {@link MARKDOWN_IMAGE_DIR_DEFAULT}
+ * so a bad value cannot point embeds at a remote host. A Windows drive path
+ * is a directory, not a URL. Trailing slashes are dropped (`images/` and
+ * `images` are the same folder); a filesystem root is kept.
+ * @param value - the raw stored value.
+ * @returns a directory the embed rewriter can join.
+ */
+export function parseMarkdownImageDir(value: unknown): string {
+  if (typeof value !== 'string') return MARKDOWN_IMAGE_DIR_DEFAULT
+  const trimmed = value.trim()
+  if (trimmed === '' || trimmed.includes('\0') || /[\r\n]/.test(trimmed)) return MARKDOWN_IMAGE_DIR_DEFAULT
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !/^[A-Za-z]:[\\/]/.test(trimmed)) return MARKDOWN_IMAGE_DIR_DEFAULT
+  if (trimmed === '/' || trimmed === '\\' || /^[A-Za-z]:[\\/]$/.test(trimmed)) return trimmed
+  return trimmed.replace(/[\\/]+$/, '')
+}
+
 /** Fallback prefs used whenever the settings document is unreachable or malformed. */
 export const SIDEBAR_PREFS_DEFAULTS: SidebarPrefs = {
   autoOpenSubagent: true,
@@ -232,6 +264,7 @@ export const SIDEBAR_PREFS_DEFAULTS: SidebarPrefs = {
   editorGitGutter: true,
   explorerExclude: [...EXPLORER_EXCLUDE_DEFAULTS],
   customCss: '',
+  markdownImageDir: MARKDOWN_IMAGE_DIR_DEFAULT,
   htmlViewerNoSandbox: false,
   htmlViewerDefaultUnsafe: false,
   tabsEnabled: {},

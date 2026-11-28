@@ -410,6 +410,8 @@ export const vi: Record<string, string> = {
   settingsPopup: 'Cài đặt tính năng',
   settingsViewerCatchAll: 'Catch-all: mọi tệp',
   viewerMarkdown: 'Markdown',
+  settingsMarkdownImageDirTitle: 'Thư mục ảnh Obsidian',
+  settingsMarkdownImageDirDesc: '![[ten.png]] được tìm trong thư mục này. Đường dẫn tương đối tính từ gốc dự án (mặc định images); đường dẫn tuyệt đối dùng nguyên',
   viewerCode: 'Mã',
   viewerHtml: 'HTML',
   viewerJsonl: 'JSONL',

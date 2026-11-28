@@ -21,7 +21,7 @@
  * git lens has no use for the session event log (and the shared git-status
  * store owns its own poller).
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { IconRefreshOutlineRegular, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SidebarSessionEvent } from '../../context-types.ts'
 import type { TabComponentProps } from '../service.ts'
@@ -79,7 +79,11 @@ type PreviewSelection =
   | { kind: 'git'; ref: SidebarDiffRef }
   | { kind: 'op'; path: string; callId: string }
 
-export function ChangesTab({ ctx, scope, tab, visible, onOpenFile, onOpenDiff }: TabComponentProps) {
+export function ChangesTab({ ctx, store, scope, tab, visible, onOpenFile, onOpenDiff }: TabComponentProps) {
+  const imageDir = useSyncExternalStore(
+    useCallback((notify: () => void) => store.subscribe(notify), [store]),
+    useCallback(() => store.getSnapshot().prefs.markdownImageDir, [store]),
+  )
   const meta = (tab.meta ?? {}) as ChangesMeta
   const lensId = useId()
   const [lens, setLens] = useState<Lens>(meta.lens === 'session' ? 'session' : 'git')
@@ -307,6 +311,7 @@ export function ChangesTab({ ctx, scope, tab, visible, onOpenFile, onOpenDiff }:
           onHeightCommit={(height) => { setPaneHeight(height); patchMeta({ previewH: height }) }}
           onClose={() => { setSelection(null) }}
           onExpand={expandPreview}
+          imageDir={imageDir}
           // The tab set is PINNED, not derived: the three views are the same
           // panel in every lens (details of the selected commit, the file's own
           // content, the patch). A view with nothing to show renders its empty
