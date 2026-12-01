@@ -2082,7 +2082,12 @@ async function attachFsWatch(
     }
     const watchers = createDirectoryWatchers(
       (event) => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ dir: event.dir }))
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            dir: event.dir,
+            ...(event.names.length > 0 ? { names: event.names } : {}),
+          }))
+        }
       },
       (dir, error) => {
         ctx.logger.warn('dsh-better-sidebar: cannot watch %s', dir)

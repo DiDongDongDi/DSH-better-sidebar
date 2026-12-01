@@ -176,6 +176,7 @@ export const vi: Record<string, string> = {
   saveFailed: 'Lưu thất bại',
   saveConflict: 'Tệp đã bị nguồn khác sửa trên đĩa. Đã hủy lưu; chỉnh sửa của bạn vẫn còn trong trình soạn thảo.',
   saveConflictReload: 'Tải lại từ đĩa',
+  diskChanged: 'Tệp này đã thay đổi trên đĩa. Các chỉnh sửa chưa lưu vẫn còn trong trình soạn thảo.',
   previewOnlyNotice: 'Tệp quá lớn ({size}) — chỉ xem trước theo trang; có thể chỉnh sửa trong {limit}',
   largeFileEmpty: '(tệp trống)',
   pagedLineRange: 'Dòng {from}–{to}',

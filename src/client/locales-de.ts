@@ -162,6 +162,7 @@ export const de: Record<string, string> = {
   saveFailed: 'Speichern fehlgeschlagen',
   saveConflict: 'Die Datei wurde auf der Platte von anderer Stelle geändert. Speichern abgebrochen; Ihre Änderungen bleiben im Editor.',
   saveConflictReload: 'Inhalt von der Platte neu laden',
+  diskChanged: 'Diese Datei wurde auf der Platte geändert. Ungespeicherte Änderungen bleiben im Editor.',
   previewOnlyNotice: 'Datei zu groß ({size}) – nur seitenweise Vorschau; bis {limit} bearbeitbar',
   largeFileEmpty: '(leere Datei)',
   pagedLineRange: 'Zeilen {from}–{to}',

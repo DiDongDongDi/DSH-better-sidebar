@@ -176,6 +176,7 @@ export const tr: Record<string, string> = {
   saveFailed: 'Kaydetme başarısız',
   saveConflict: 'Dosya diskte başka bir kaynak tarafından değiştirildi. Kaydetme durduruldu; düzenlemeleriniz düzenleyicide kaldı.',
   saveConflictReload: 'Diskten yeniden yükle',
+  diskChanged: 'Bu dosya diskte değişti. Kaydedilmemiş düzenlemeleriniz düzenleyicide duruyor.',
   previewOnlyNotice: 'Dosya çok büyük ({size}) — yalnızca sayfalı önizleme; {limit} değerine kadar düzenlenebilir',
   largeFileEmpty: '(boş dosya)',
   pagedLineRange: 'Satırlar {from}–{to}',

@@ -59,6 +59,22 @@ describe('directory watchers', () => {
     })
   })
 
+  it('names the file whose contents changed', async () => {
+    await withScratch(async (dir) => {
+      const events: DirectoryWatchEvent[] = []
+      const watchers = createDirectoryWatchers(event => events.push(event), () => {})
+      try {
+        expect(watchers.add(dir)).toBe(true)
+        writeFileSync(join(dir, 'note.txt'), 'a')
+        await vi.waitFor(() => {
+          expect(events.some(event => event.names.includes('note.txt'))).toBe(true)
+        }, { timeout: DELIVERY_TIMEOUT_MS })
+      } finally {
+        watchers.close()
+      }
+    })
+  })
+
   it('folds a burst of changes into a single notice', async () => {
     await withScratch(async (dir) => {
       const events: DirectoryWatchEvent[] = []
@@ -72,7 +88,10 @@ describe('directory watchers', () => {
         await vi.waitFor(() => { expect(events.length).toBeGreaterThan(0) }, { timeout: DELIVERY_TIMEOUT_MS })
         await settle(SETTLE_MS)
         expect(events.length).toBeLessThanOrEqual(2)
-        for (const event of events) expect(event).toEqual({ dir })
+        for (const event of events) {
+          expect(event.dir).toBe(dir)
+          expect(Array.isArray(event.names)).toBe(true)
+        }
       } finally {
         watchers.close()
       }

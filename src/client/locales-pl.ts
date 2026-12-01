@@ -178,6 +178,7 @@ export const pl: Record<string, string> = {
   saveFailed: 'Zapis nie powiódł się',
   saveConflict: 'Plik został zmieniony na dysku przez inne źródło. Zapis przerwany; zmiany pozostają w edytorze.',
   saveConflictReload: 'Wczytaj ponownie z dysku',
+  diskChanged: 'Ten plik zmienił się na dysku. Niezapisane zmiany zostały w edytorze.',
   previewOnlyNotice: 'Plik jest zbyt duży ({size}) — tylko podgląd stronicowany; edycja do {limit}',
   largeFileEmpty: '(pusty plik)',
   pagedLineRange: 'Wiersze {from}–{to}',

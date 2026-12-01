@@ -162,6 +162,24 @@ describe('TextEditor save baseline (#1059)', () => {
     }
   })
 
+  it('applies a clean same-path disk sync in place and keeps the caret', () => {
+    const editor = mountEditor()
+    try {
+      const mounted = editor.view()
+      act(() => {
+        mounted.dispatch({ selection: { anchor: 6 } })
+      })
+      editor.rerender({ content: NEXT_CONTENT, mtimeMs: 400 })
+      const view = editor.view()
+      expect(view, 'the same editor stays mounted').toBe(mounted)
+      expect(view.state.doc.toString()).toBe(NEXT_CONTENT)
+      expect(view.state.selection.main.anchor).toBe(6)
+      expect(editor.state()).toMatchObject({ dirty: false, saveState: 'idle' })
+    } finally {
+      editor.unmount()
+    }
+  })
+
   it('still performs the file-switch reset when the content really changes', async () => {
     const editor = mountEditor({ viewerId: 'markdown', path: '/p/a.md', title: 'a.md' })
     try {

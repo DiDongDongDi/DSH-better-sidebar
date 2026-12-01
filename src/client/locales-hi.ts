@@ -176,6 +176,7 @@ export const hi: Record<string, string> = {
   saveFailed: 'सहेजना विफल',
   saveConflict: 'फ़ाइल डिस्क पर किसी अन्य स्रोत से बदल दी गई है। सहेजना रोक दिया गया; आपके संपादन एडिटर में बने हुए हैं।',
   saveConflictReload: 'डिस्क से फिर लोड करें',
+  diskChanged: 'यह फ़ाइल डिस्क पर बदल गई है। आपके बिना सहेजे संपादन एडिटर में बने हुए हैं।',
   previewOnlyNotice: 'फ़ाइल बहुत बड़ी है ({size}) — केवल पेजित पूर्वावलोकन; {limit} तक संपादन संभव',
   largeFileEmpty: '(खाली फ़ाइल)',
   pagedLineRange: 'पंक्तियाँ {from}–{to}',

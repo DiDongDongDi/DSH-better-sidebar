@@ -174,6 +174,7 @@ export const id: Record<string, string> = {
   saveFailed: 'Gagal menyimpan',
   saveConflict: 'File diubah di disk oleh sumber lain. Penyimpanan dihentikan; edit Anda tetap ada di editor.',
   saveConflictReload: 'Muat ulang dari disk',
+  diskChanged: 'Berkas ini berubah di disk. Edit yang belum disimpan tetap ada di editor.',
   previewOnlyNotice: 'Berkas terlalu besar ({size}) — hanya pratinjau berhalaman; dapat diedit hingga {limit}',
   largeFileEmpty: '(berkas kosong)',
   pagedLineRange: 'Baris {from}–{to}',

@@ -159,6 +159,18 @@ export function TextEditor(props: FileViewerProps) {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
   /** The save was refused because the file changed on disk (fs-conflict). */
   const [conflict, setConflict] = useState(false)
+  /**
+   * Bumped when a same-path content swap must rebuild the view: a dirty
+   * draft the host is replacing, or a save still in flight. A clean idle
+   * buffer does not bump it — the disk sync below edits the live document
+   * so the caret and the preview/edit mode survive.
+   */
+  const [viewEpoch, setViewEpoch] = useState(0)
+  /** Live dirty flag for the disk-sync effect (it must not re-run on each keystroke). */
+  const dirtyRef = useRef(false)
+  dirtyRef.current = dirty
+  /** Set while a disk sync is writing the document, so that write is not a user edit. */
+  const applyingExternalRef = useRef(false)
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<CodeMirrorView | null>(null)
   /** The landing flash's self-clear timer (one per editor; see the landing
@@ -318,7 +330,10 @@ export function TextEditor(props: FileViewerProps) {
     }
   }, [ctx])
 
-  // A new file (tab switch) starts clean: fresh preview mode, no draft.
+  // A new file (tab switch) or an authoritative rebuild starts clean: fresh
+  // preview mode, no draft. A clean same-path disk sync does NOT come through
+  // here — that path keeps the mode and the caret (see the effect after the
+  // view is created).
   useEffect(() => {
     setMode('preview')
     setDraft(null)
@@ -329,10 +344,10 @@ export function TextEditor(props: FileViewerProps) {
     mtimeRef.current = props.mtimeMs ?? null
     savedTextRef.current = content ?? null
     selectionPopup.hide()
-    // hide() reads a live ref; the reset must fire only on a content (file)
-    // swap, and the hook object's identity churns on every render.
+    // hide() reads a live ref; the reset must fire only on a file swap or a
+    // rebuild, and the hook object's identity churns on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [content])
+  }, [path, viewEpoch])
 
   // The save baseline follows every fresh load, not only a content swap: a
   // reload can return the SAME bytes with a new mtime (`touch`, `git checkout`,
@@ -432,7 +447,7 @@ export function TextEditor(props: FileViewerProps) {
         searchPhrases.of(),
         ...(language !== null ? [language] : []),
         CodeMirrorView.updateListener.of((update) => {
-          if (update.docChanged) {
+          if (update.docChanged && !applyingExternalRef.current) {
             setDirty(true)
             scheduleDraftBackup(scope.sessionId, path)
           }
@@ -537,8 +552,74 @@ export function TextEditor(props: FileViewerProps) {
     // The keymap's save() reads live refs; scope/path are stable for a
     // tab's lifetime, and the dark flip is handled by the reconfigure
     // effect below (recreating the view here would drop the draft).
+    // `content` is read from the render that bumped `viewEpoch` or changed
+    // `path`. A later disk sync of the SAME file updates the live document
+    // in the effect below instead of rebuilding it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [content, path])
+  }, [path, viewEpoch])
+
+  /** The `content` prop already applied to this view. The first value and a
+   *  path change belong to the view-creation effect (it may restore a draft);
+   *  only a LATER value is a disk sync. */
+  const appliedContentRef = useRef<string | undefined>(undefined)
+  const appliedPathRef = useRef(path)
+  // Same-path bytes from disk. A clean idle editor keeps this view: the
+  // document is replaced and the caret is clamped, which is what an external
+  // save (the model, another editor, a formatter) should feel like. A dirty
+  // draft or a save still in flight rebuilds instead — the in-flight save
+  // identifies its view by identity, and a dirty draft is only replaced when
+  // the host has already decided to discard it.
+  useEffect(() => {
+    if (content === undefined) return
+    const view = viewRef.current
+    if (view === null) return
+    if (appliedPathRef.current !== path) {
+      appliedPathRef.current = path
+      appliedContentRef.current = content
+      return
+    }
+    if (appliedContentRef.current === content) {
+      if (!dirtyRef.current && !savingRef.current) {
+        mtimeRef.current = props.mtimeMs ?? null
+        savedTextRef.current = content
+      }
+      return
+    }
+    const previous = appliedContentRef.current
+    appliedContentRef.current = content
+    // The view-creation effect already loaded this first value (and may have
+    // restored a draft on top of it). Only a later value is a disk sync.
+    if (previous === undefined) return
+    const live = view.state.doc.toString()
+    if (sameDocument(live, content)) {
+      mtimeRef.current = props.mtimeMs ?? null
+      savedTextRef.current = content
+      return
+    }
+    if (savingRef.current || dirtyRef.current) {
+      setViewEpoch(epoch => epoch + 1)
+      return
+    }
+    const selection = view.state.selection.main
+    applyingExternalRef.current = true
+    try {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: content },
+        selection: {
+          anchor: Math.min(selection.anchor, content.length),
+          head: Math.min(selection.head, content.length),
+        },
+      })
+    } finally {
+      applyingExternalRef.current = false
+    }
+    setDirty(false)
+    setDraft(null)
+    setConflict(false)
+    setSaveState('idle')
+    mtimeRef.current = props.mtimeMs ?? null
+    savedTextRef.current = content
+  }, [content, path, props.mtimeMs, viewEpoch])
 
   /**
    * Put the edit-mode scroll position back after the view was disturbed (a

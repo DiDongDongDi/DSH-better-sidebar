@@ -31,13 +31,14 @@ import { api, mediaUrl, SidebarApiError, type SessionScope } from './api.ts'
 import { BinaryDownload } from './binary-download.tsx'
 import { isDirectoryReadError, planFirstMatch, planFsReadOutcome, type EditorLoadAction } from './editor-load.ts'
 import { isWindowsAbsolutePath, markdownPathRepairCandidates } from './markdown-path-repair.ts'
-import { clearDraftBackup } from './editor-draft-backup.ts'
+import { clearDraftBackup, sameDocument } from './editor-draft-backup.ts'
 import { clearEditorDirty, isEditorDirty, setEditorDirty } from './editor-dirty.ts'
 import { baseName } from './FileTree.tsx'
 import { createFrameBatcher } from './frame-batcher.ts'
 import { openClaimedNativeFile, openSidebarFile } from './sidebar-file.ts'
 import { openWithSshActive, openWithUrl, parseOpenWithConfig, resolveOpenWithTargets } from './open-with.ts'
 import { fileOpKey, useFileOpStream } from './ops-stream.ts'
+import { diskEventTargetsFile, parentDirectory, useFileDiskWatch } from './use-file-disk-watch.ts'
 import { updatePluginSettings } from './plugin-settings.ts'
 import { createOpenInApp } from './open-in-app.ts'
 import { TreePanel } from './TreePanel.tsx'
@@ -697,10 +698,123 @@ export function EditorHost(props: {
     prevSaveState.current = current
   }, [toolbar?.saveState, toolbar?.mode])
 
+  // Disk sync (VS Code / Cursor): a clean buffer follows the file on disk,
+  // in place, whether the writer was the model, another editor, or a
+  // formatter. A dirty buffer is left untouched and the banner below offers
+  // an explicit reload. Our own save echoes a watch event; ignore that
+  // window so the caret is not rebuilt out from under the keystroke.
+  const pathRef = useRef(path)
+  pathRef.current = path
+  const scopeRef = useRef(scope)
+  scopeRef.current = scope
+  const toolbarRef = useRef(toolbar)
+  toolbarRef.current = toolbar
+  const loadRef = useRef(load)
+  loadRef.current = load
+  const ignoreDiskUntilRef = useRef(0)
+  const adoptGenRef = useRef(0)
+  const [diskChanged, setDiskChanged] = useState(false)
+  useEffect(() => {
+    if (toolbar?.saveState === 'saving' || toolbar?.saveState === 'saved') {
+      ignoreDiskUntilRef.current = Date.now() + 1000
+    }
+  }, [toolbar?.saveState])
+  useEffect(() => { setDiskChanged(false) }, [path])
+
+  /**
+   * Re-read the open file and adopt it when the buffer is clean. Text stays
+   * on the current viewer (the text editor patches CodeMirror in place);
+   * html preview and non-text viewers remount, because their pixels do not
+   * come from the `content` prop. A dirty buffer only raises the banner.
+   */
+  const adoptDisk = useCallback((): void => {
+    const filePath = pathRef.current
+    const current = loadRef.current
+    if (filePath === '' || current.status !== 'ready') return
+    const gen = ++adoptGenRef.current
+    void api.fsRead(scopeRef.current, filePath).then((result) => {
+      if (gen !== adoptGenRef.current) return
+      const latest = loadRef.current
+      if (latest.status !== 'ready') return
+      const dirty = toolbarRef.current?.dirty === true
+      if (result.kind !== 'text') {
+        if (dirty) {
+          setDiskChanged(true)
+          return
+        }
+        if (result.mtimeMs !== latest.mtimeMs) setReloadSeq(sequence => sequence + 1)
+        return
+      }
+      const loaded = latest.content
+      const sameText = loaded !== undefined && sameDocument(result.content, loaded)
+      if (sameText && result.mtimeMs === latest.mtimeMs) {
+        setDiskChanged(false)
+        return
+      }
+      if (dirty) {
+        setDiskChanged(true)
+        return
+      }
+      if (sameText) {
+        setLoad(prev => prev.status === 'ready' ? { ...prev, mtimeMs: result.mtimeMs, size: result.size } : prev)
+        setDiskChanged(false)
+        return
+      }
+      if (latest.viewer.id === 'html' && toolbarRef.current?.mode !== 'edit') {
+        setDiskChanged(false)
+        setReloadSeq(sequence => sequence + 1)
+        return
+      }
+      setLoad(prev => prev.status === 'ready'
+        ? { ...prev, content: result.content, size: result.size, mtimeMs: result.mtimeMs }
+        : prev)
+      setDiskChanged(false)
+    }).catch(() => {
+      // A vanished file surfaces on the next explicit reload. A watch burst
+      // must not replace the open buffer with an error row.
+    })
+  }, [])
+
+  const reloadFromDisk = (): void => {
+    clearDraftBackup(scope.sessionId, path)
+    setDiskChanged(false)
+    setReloadSeq(sequence => sequence + 1)
+  }
+
+  const onDiskChange = useRef<(names: readonly string[] | undefined) => void>(() => {})
+  onDiskChange.current = (names) => {
+    if (Date.now() < ignoreDiskUntilRef.current) return
+    if (!diskEventTargetsFile(names, pathRef.current)) return
+    if (toolbarRef.current?.dirty === true) {
+      setDiskChanged(true)
+      return
+    }
+    adoptDisk()
+  }
+  useFileDiskWatch({
+    sessionId: scope.sessionId,
+    directory: path === '' || isDir ? undefined : parentDirectory(path),
+    visible: visible && path !== '' && !isDir,
+    onChange: (names) => { onDiskChange.current(names) },
+  })
+  // Events from while the tab was parked were delivered to nobody. One
+  // re-read on the way back catches an external edit; a clean buffer updates
+  // in place and a dirty one only raises the banner.
+  const wasVisibleRef = useRef(visible)
+  useEffect(() => {
+    const previous = wasVisibleRef.current
+    wasVisibleRef.current = visible
+    if (!visible || previous || path === '' || isDir) return
+    adoptDisk()
+  }, [visible, path, isDir, adoptDisk])
+
   // Model-write auto-refresh (issue #855): a `write` / `edit` tool call of THIS
-  // session that settled without an error and named THIS file reloads the
-  // preview — silently, through the very same load path the header's refresh
-  // button uses (so that manual entry keeps working untouched).
+  // session that settled without an error and named THIS file re-reads the
+  // preview. The disk watcher above covers the same write when it hits the
+  // filesystem, including a clean edit-mode buffer (in place, so the caret
+  // stays). This stream remains the signal for a preview whose watch frame
+  // was missed, and it still refuses to touch a dirty draft or an edit
+  // session of its own — the watcher is what updates a clean edit buffer.
   //
   // The signal is the plugin's own `changes.ops` delta stream, consumed by ONE
   // shared poller per session (see ops-stream.ts): this tab joins it only while
@@ -724,16 +838,16 @@ export function EditorHost(props: {
     // Consume the touch whatever we decide: the file on disk moved past this
     // tab, and neither branch may fire twice for the same revision.
     opBaseline.current = { key, revision: ops.revision }
-    // Dirty priority (#228, #855): a draft lives only in the editor instance,
-    // and reloading remounts it — the user's unsaved input must never be
-    // overwritten by what the model wrote. An open edit session is skipped for
-    // the same reason (it would drop the caret); the pre-existing
-    // edit→preview edge reloads on the way back, and the header's refresh
-    // button stays the explicit escape hatch in both cases.
+    // Dirty priority (#228, #855): a draft lives only in the editor instance.
+    // An edit session is also skipped HERE — a remount would drop the caret.
+    // A clean edit buffer still follows the disk, through the watcher above,
+    // which patches the document in place. The pre-existing edit→preview edge
+    // reloads on the way back, and the header's refresh button stays the
+    // explicit escape hatch in both cases.
     if (toolbar?.dirty === true || toolbar?.mode === 'edit') return
-    setReloadSeq(sequence => sequence + 1)
+    adoptDisk()
     // Granular deps: only the two scope fields gate this decision.
-  }, [ops, path, scope.sessionId, scope.cwd, toolbar?.dirty, toolbar?.mode])
+  }, [ops, path, scope.sessionId, scope.cwd, toolbar?.dirty, toolbar?.mode, adoptDisk])
 
   const treeOpen = treeOpenOf(tab)
   /** Persist the panel flag on the tab (survives reloads with the layout). */
@@ -905,6 +1019,18 @@ export function EditorHost(props: {
       </div>
       <div className={css.editorBody}>
         <div className={css.editorMain}>
+          {diskChanged && (
+            <div className={css.editorBanner}>
+              {t('diskChanged')}
+              <button
+                type="button"
+                className={css.editorBannerAction}
+                onClick={reloadFromDisk}
+              >
+                {t('saveConflictReload')}
+              </button>
+            </div>
+          )}
           {actionError !== null && <div className={css.editorError}>{actionError}</div>}
           {showEmpty && <div className={css.editorPlaceholder}>{t('editorEmptyHint')}</div>}
           {!showEmpty && load.status === 'loading' && <div className={css.editorPlaceholder}>{t('loading')}</div>}

@@ -169,6 +169,7 @@ export const fr: Record<string, string> = {
   saveFailed: 'Échec de l’enregistrement',
   saveConflict: 'Le fichier a été modifié sur le disque par une autre source. Enregistrement interrompu ; vos modifications restent dans l\'éditeur.',
   saveConflictReload: 'Recharger depuis le disque',
+  diskChanged: 'Ce fichier a changé sur le disque. Vos modifications non enregistrées sont toujours dans l\'éditeur.',
   previewOnlyNotice: 'Fichier trop volumineux ({size}) — aperçu paginé uniquement ; modifiable jusqu’à {limit}',
   largeFileEmpty: '(fichier vide)',
   pagedLineRange: 'Lignes {from}–{to}',

@@ -167,6 +167,7 @@ export const it: Record<string, string> = {
   saveFailed: 'Salvataggio non riuscito',
   saveConflict: 'Il file è stato modificato su disco da un\'altra origine. Salvataggio annullato; le modifiche restano nell\'editor.',
   saveConflictReload: 'Ricarica dal disco',
+  diskChanged: 'Questo file è cambiato sul disco. Le modifiche non salvate restano nell\'editor.',
   previewOnlyNotice: 'File troppo grande ({size}) — solo anteprima paginata; modificabile fino a {limit}',
   largeFileEmpty: '(file vuoto)',
   pagedLineRange: 'Righe {from}–{to}',

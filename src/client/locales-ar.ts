@@ -177,6 +177,7 @@ export const ar: Record<string, string> = {
   saveFailed: 'فشل الحفظ',
   saveConflict: 'تم تغيير الملف على القرص من مصدر آخر. تم إيقاف الحفظ، وتعديلاتك ما زالت في المحرر.',
   saveConflictReload: 'إعادة التحميل من القرص',
+  diskChanged: 'تغيّر هذا الملف على القرص. تعديلاتك غير المحفوظة ما زالت في المحرر.',
   previewOnlyNotice: 'الملف كبير جداً ({size}) — معاينة مقسّمة إلى صفحات فقط؛ التحرير متاح حتى {limit}',
   largeFileEmpty: '(ملف فارغ)',
   pagedLineRange: 'الأسطر {from}–{to}',

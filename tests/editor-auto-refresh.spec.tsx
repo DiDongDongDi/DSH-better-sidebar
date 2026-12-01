@@ -513,10 +513,14 @@ describe('editor preview auto-refresh (#855)', () => {
 
       // ...and coming back resumes the cursor: the missed write is folded then
       // (the stream record outlives its members), so the tab is not stale.
+      // Becoming visible also re-reads once on its own, so an external edit
+      // made while the tab was parked is not stuck until the next tool call.
+      // The mock hands every read a new body, so that catch-up is body-2 and
+      // the folded model write is body-3.
       view.rerender(editorElement(ctx, 'session-h', tab, true))
       await tick(1)
-      expect(reads()).toBe(2)
-      expect(draftOf(view.container)).toBe('body-2')
+      expect(reads()).toBe(3)
+      expect(draftOf(view.container)).toBe('body-3')
     } finally {
       view.unmount()
       vi.useRealTimers()

@@ -176,6 +176,7 @@ export const ja: Record<string, string> = {
   saveFailed: '保存に失敗',
   saveConflict: 'ファイルはディスク上で他によって変更されています。保存を中止しました。編集内容はそのまま残っています。',
   saveConflictReload: 'ディスクの内容を再読み込み',
+  diskChanged: 'このファイルはディスク上で変更されました。未保存の編集はエディタに残っています。',
   previewOnlyNotice: 'ファイルが大きすぎます（{size}）— ページ分割プレビューのみ、{limit} 以内は編集可能',
   largeFileEmpty: '（空のファイル）',
   pagedLineRange: '{from}–{to} 行',

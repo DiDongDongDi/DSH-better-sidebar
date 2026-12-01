@@ -174,6 +174,7 @@ export const nl: Record<string, string> = {
   saveFailed: 'Opslaan mislukt',
   saveConflict: 'Het bestand is op schijf door iets anders gewijzigd. Opslaan afgebroken; je wijzigingen blijven in de editor.',
   saveConflictReload: 'Opnieuw laden vanaf schijf',
+  diskChanged: 'Dit bestand is op schijf gewijzigd. Je niet-opgeslagen wijzigingen blijven in de editor.',
   previewOnlyNotice: 'Bestand te groot ({size}) — alleen gepagineerd voorbeeld; bewerkbaar tot {limit}',
   largeFileEmpty: '(leeg bestand)',
   pagedLineRange: 'Regels {from}–{to}',

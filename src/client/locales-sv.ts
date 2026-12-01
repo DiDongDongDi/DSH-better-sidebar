@@ -159,6 +159,7 @@ export const sv: Record<string, string> = {
   saveFailed: 'Kunde inte spara',
   saveConflict: 'Filen ändrades på disken av någon annan. Sparandet avbröts; dina ändringar finns kvar i redigeraren.',
   saveConflictReload: 'Ladda om från disken',
+  diskChanged: 'Den här filen ändrades på disken. Osparade ändringar finns kvar i redigeraren.',
   previewOnlyNotice: 'Filen är för stor ({size}) — endast sidindelad förhandsvisning; redigerbar upp till {limit}',
   largeFileEmpty: '(tom fil)',
   pagedLineRange: 'Rader {from}–{to}',

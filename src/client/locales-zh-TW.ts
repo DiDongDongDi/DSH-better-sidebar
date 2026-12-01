@@ -191,6 +191,7 @@ export const zhTW: Record<string, string> = {
   saveFailed: '儲存失敗',
   saveConflict: '檔案已在磁碟上被其他來源修改。儲存已中止，你的編輯仍在編輯器中。',
   saveConflictReload: '重新載入磁碟內容',
+  diskChanged: '這個檔案已在磁碟上被修改。未儲存的編輯仍保留在編輯器中。',
   previewOnlyNotice: '檔案過大（{size}），僅提供分頁預覽；{limit} 以內可編輯',
   largeFileEmpty: '（空檔案）',
   pagedLineRange: '第 {from}–{to} 行',
