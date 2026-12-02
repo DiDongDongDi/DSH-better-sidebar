@@ -1,28 +1,47 @@
 /**
  * Jump from a markdown image preview to the dsh-drawio board.
  *
- * `drawio_render` writes `<name>.svg` next to `<name>.drawio`. The SVG is a
- * picture — the mxfile lives in the sibling — so a click that only enlarges
- * the image cannot edit the diagram. This module names the file the drawio
- * tab already claims, and (for a plain `.svg`) the media URL that proves the
- * sibling is actually on disk before the preview offers the jump.
+ * Two file shapes count as an editable diagram:
+ *
+ * - `drawio_render` writes `<name>.svg` next to `<name>.drawio`. The SVG is
+ *   a picture; the mxfile lives in the sibling, which the drawio tab claims.
+ * - diagrams.net writes one `.svg` whose `content` attribute embeds the
+ *   mxfile (the comment says not to edit it outside draw.io). There is no
+ *   sibling. A plain `.svg` is an image, so this case cannot go through
+ *   `openSidebarFile`; the preview dispatches {@link DRAWIO_OPEN_FILE_EVENT}
+ *   and dsh-drawio opens that path itself.
  *
  * A `.drawio.svg` is itself a diagram file. It needs no sibling probe.
  */
 
-/** One diagram a preview can hand to `openSidebarFile`. */
+/**
+ * Window event dsh-drawio listens for. Detail is
+ * `{ path, root?, edit: true }` — `path` is workspace-relative.
+ * Kept as a string (not a shared module): client bundles cannot import
+ * each other.
+ */
+export const DRAWIO_OPEN_FILE_EVENT = 'dsh-drawio:open-file'
+
+/** One diagram a preview can hand to the drawio board. */
 export interface DrawioEditTarget {
   sessionId: string
   /** Workspace root carried by the media URL, when the image spelled one. */
   cwd?: string
   /** Workspace path of the `.drawio` (or `.drawio.svg`) to open. */
   path: string
+  /** The image's own path. Used when the SVG embeds the diagram. */
+  svgPath: string
   /**
    * Media URL of a sibling that still has to answer before the button shows.
    * Absent when `path` is the image itself.
    */
   probeUrl?: string
 }
+
+/** How the preview should open the diagram once the probes agree. */
+export type DrawioOpenPlan =
+  | { kind: 'native'; sessionId: string; cwd?: string; path: string }
+  | { kind: 'embedded'; path: string; root?: string }
 
 const MEDIA_SUFFIXES = ['/sidebar/file', '/api/file'] as const
 
@@ -58,6 +77,7 @@ export function drawioEditTarget(src: string, fallbackSessionId?: string): Drawi
   const target: DrawioEditTarget = {
     sessionId,
     path: edited.path,
+    svgPath: filePath,
     ...(cwd !== undefined && cwd !== '' ? { cwd } : {}),
   }
   if (edited.probe) {
@@ -94,5 +114,79 @@ export async function drawioSiblingExists(
     return response.ok
   } catch {
     return false
+  }
+}
+
+/**
+ * Whether the start of an SVG is a diagrams.net file with the diagram
+ * embedded in the `content` attribute.
+ *
+ * The attribute sits on the opening `<svg>` tag, so the first 8KB is enough
+ * even when the attribute itself is the whole diagram. Official files either
+ * start the value with an escaped `<mxfile` or stamp the "editors other than
+ * draw.io" comment and keep a base64 payload in `content`.
+ */
+export function svgTextEmbedsDrawio(text: string): boolean {
+  const head = text.slice(0, 8192)
+  if (!/<svg\b/i.test(head)) return false
+  if (/content\s*=\s*["'](?:&lt;|<|%3C)(?:mxfile|mxGraphModel)\b/i.test(head)) return true
+  return /editors other than draw\.io/i.test(head) && /content\s*=/.test(head)
+}
+
+/** Fetch only the opening slice of a media URL and apply {@link svgTextEmbedsDrawio}. */
+export async function svgEmbedsDrawio(
+  url: string,
+  fetchImpl: typeof fetch = globalThis.fetch,
+): Promise<boolean> {
+  try {
+    const response = await fetchImpl(url, {
+      method: 'GET',
+      headers: { Range: 'bytes=0-8191' },
+    })
+    if (!response.ok) return false
+    return svgTextEmbedsDrawio(await response.text())
+  } catch {
+    return false
+  }
+}
+
+/** A path `/dsh-drawio` can read: relative to `root`, never an absolute one. */
+export function workspaceRelative(root: string, filePath: string): string {
+  const normalize = (value: string): string => value.replace(/\\/g, '/').replace(/\/+$/, '')
+  const base = normalize(root)
+  const target = normalize(filePath)
+  if (base !== '' && (target === base || target.startsWith(`${base}/`))) {
+    return target === base ? '' : target.slice(base.length + 1)
+  }
+  return target.replace(/^\/+/, '')
+}
+
+/**
+ * Sibling `.drawio` when it is on disk, otherwise the SVG itself when it
+ * embeds a diagram. Null when the image is only a picture.
+ */
+export async function resolveDrawioOpen(
+  target: DrawioEditTarget,
+  imageSrc: string,
+  root: string | undefined,
+  fetchImpl: typeof fetch = globalThis.fetch,
+): Promise<DrawioOpenPlan | null> {
+  if (target.probeUrl !== undefined) {
+    const sibling = await drawioSiblingExists(target.probeUrl, fetchImpl)
+    if (!sibling) {
+      if (!await svgEmbedsDrawio(imageSrc, fetchImpl)) return null
+      const base = root ?? target.cwd ?? ''
+      return {
+        kind: 'embedded',
+        path: workspaceRelative(base, target.svgPath),
+        ...(base !== '' ? { root: base } : {}),
+      }
+    }
+  }
+  return {
+    kind: 'native',
+    sessionId: target.sessionId,
+    path: target.path,
+    ...(target.cwd !== undefined ? { cwd: target.cwd } : {}),
   }
 }

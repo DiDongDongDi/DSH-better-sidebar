@@ -26,7 +26,7 @@ import { ContextDiagnosticsHost, createContextDiagnosticsHost, registerContextDi
 import { createNativeSurface } from './native/surface.ts'
 import { isTargetAvailable, openInterceptedLink, registerLinkInterception, shouldTakeOverLink } from './link-intercept.ts'
 import { registerImagePreview } from './image-preview.ts'
-import { drawioEditTarget, drawioSiblingExists } from './drawio-edit.ts'
+import { DRAWIO_OPEN_FILE_EVENT, drawioEditTarget, resolveDrawioOpen } from './drawio-edit.ts'
 import { addressBaseOf } from './address-base.ts'
 import { fileAddressFor } from './resource-address.ts'
 import { claimingNativeKind, openSidebarFile } from './sidebar-file.ts'
@@ -419,24 +419,33 @@ export function apply(ctx: Context): void {
             drawioEdit: async (image) => {
               const target = drawioEditTarget(image.src, sidebarStore.getSnapshot().sessionId)
               if (target === null) return null
-              // `drawio-board` is dsh-drawio's tab kind. A file it does not
-              // claim has no editor to jump to, so the preview stays a preview.
-              const address = fileAddressFor(
-                target.sessionId,
-                addressBaseOf(ctx, target.sessionId) ?? target.cwd,
-                target.path,
-              )
+              // `drawio-board` is dsh-drawio's tab kind. Probing a `.drawio`
+              // name asks whether that plugin is loaded — a plain `.svg` is
+              // not claimed (claiming every SVG would steal image preview).
+              const root = addressBaseOf(ctx, target.sessionId) ?? target.cwd
+              const address = fileAddressFor(target.sessionId, root, 'probe.drawio')
               if (claimingNativeKind(ctx, address) !== 'drawio-board') return null
-              if (target.probeUrl !== undefined && !await drawioSiblingExists(target.probeUrl)) return null
+              const plan = await resolveDrawioOpen(target, image.src, root)
+              if (plan === null) return null
               return {
                 label: t('imagePreviewEditDrawio'),
                 run: () => {
-                  openSidebarFile(
-                    ctx,
-                    target.sessionId,
-                    target.path,
-                    target.cwd === undefined ? {} : { cwd: target.cwd },
-                  )
+                  if (plan.kind === 'native') {
+                    openSidebarFile(
+                      ctx,
+                      plan.sessionId,
+                      plan.path,
+                      plan.cwd === undefined ? {} : { cwd: plan.cwd },
+                    )
+                    return
+                  }
+                  window.dispatchEvent(new CustomEvent(DRAWIO_OPEN_FILE_EVENT, {
+                    detail: {
+                      path: plan.path,
+                      edit: true,
+                      ...(plan.root !== undefined ? { root: plan.root } : {}),
+                    },
+                  }))
                 },
               }
             },
