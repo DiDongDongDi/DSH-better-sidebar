@@ -95,6 +95,12 @@ function isDecorativeIcon(image: HTMLImageElement): boolean {
   return width > 0 && width <= 24 && height > 0 && height <= 24
 }
 
+/** An edit jump the preview can offer beside zoom, once it has been resolved. */
+export interface DrawioEditAction {
+  label: string
+  run: () => void
+}
+
 export interface ImagePreviewOptions {
   /** Document the overlay belongs to (injectable for specs). */
   doc?: Document
@@ -102,6 +108,12 @@ export interface ImagePreviewOptions {
   win?: Window
   /** Called once when the overlay closes itself (Esc / backdrop / close). */
   onClose?: () => void
+  /**
+   * When this image is a drawio render, the action that opens it in the
+   * drawio board. Null (or a rejection) leaves the overlay as a preview.
+   * Resolved after the overlay is up, so the probe never delays the picture.
+   */
+  drawioEdit?: (target: ImagePreviewTarget) => Promise<DrawioEditAction | null>
 }
 
 /**
@@ -216,6 +228,31 @@ export function openImagePreview(target: ImagePreviewTarget, opts: ImagePreviewO
   addButton(t('mermaidZoomIn'), '+', () => { zoom(ZOOM_STEP) })
   addButton(t('mermaidZoomReset'), '⟳', reset)
   addButton(t('sideChatImageClose'), '✕', close)
+
+  if (opts.drawioEdit !== undefined) {
+    const resolveEdit = opts.drawioEdit
+    void resolveEdit(target).then((action) => {
+      if (closed || action === null) return
+      const button = doc.createElement('button')
+      button.type = 'button'
+      button.className = `${css.imagePreviewButton ?? ''} ${css.imagePreviewEdit ?? ''}`.trim()
+      button.title = action.label
+      button.setAttribute('aria-label', action.label)
+      button.setAttribute('data-dsh-drawio-edit', '')
+      button.textContent = action.label
+      button.addEventListener('click', (event) => {
+        event.stopPropagation()
+        try {
+          action.run()
+        } finally {
+          close()
+        }
+      })
+      toolbar.insertBefore(button, toolbar.firstChild)
+    }).catch(() => {
+      // A failed probe leaves the preview as a preview.
+    })
+  }
 
   let drag: { startX: number; startY: number } | null = null
   const onMouseDown = (event: MouseEvent): void => {

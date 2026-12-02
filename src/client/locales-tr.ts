@@ -529,6 +529,7 @@ export const tr: Record<string, string> = {
   sideChatImageOpen: 'Görseli büyüt',
   sideChatImageDialog: 'Görsel önizlemesi',
   sideChatImageClose: 'Görsel önizlemesini kapat',
+  imagePreviewEditDrawio: 'Drawio\'da düzenle',
   sideChatImageFailed: 'Görsel önizlemesi kullanılamıyor',
   sideChatMentionOpen: '{path} dosyasını aç',
   sideChatBlockCommandLine: 'Komut satırı {line}',

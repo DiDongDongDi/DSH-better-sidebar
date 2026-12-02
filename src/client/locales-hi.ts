@@ -529,6 +529,7 @@ export const hi: Record<string, string> = {
   sideChatImageOpen: 'छवि बड़ी करें',
   sideChatImageDialog: 'छवि पूर्वावलोकन',
   sideChatImageClose: 'छवि पूर्वावलोकन बंद करें',
+  imagePreviewEditDrawio: 'Drawio में संपादित करें',
   sideChatImageFailed: 'छवि पूर्वावलोकन उपलब्ध नहीं',
   sideChatMentionOpen: '{path} खोलें',
   sideChatBlockCommandLine: 'कमांड की पंक्ति {line}',

@@ -531,6 +531,7 @@ export const pl: Record<string, string> = {
   sideChatImageOpen: 'Powiększ obraz',
   sideChatImageDialog: 'Podgląd obrazu',
   sideChatImageClose: 'Zamknij podgląd obrazu',
+  imagePreviewEditDrawio: 'Edytuj w Drawio',
   sideChatImageFailed: 'Podgląd obrazu niedostępny',
   sideChatMentionOpen: 'Otwórz {path}',
   sideChatBlockCommandLine: 'Wiersz polecenia {line}',

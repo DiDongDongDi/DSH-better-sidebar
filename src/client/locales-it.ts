@@ -520,6 +520,7 @@ export const it: Record<string, string> = {
   sideChatImageOpen: 'Ingrandisci immagine',
   sideChatImageDialog: 'Anteprima immagine',
   sideChatImageClose: 'Chiudi anteprima immagine',
+  imagePreviewEditDrawio: 'Modifica in Drawio',
   sideChatImageFailed: 'Anteprima immagine non disponibile',
   sideChatMentionOpen: 'Apri {path}',
   sideChatBlockCommandLine: 'Riga di comando {line}',

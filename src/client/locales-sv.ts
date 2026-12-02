@@ -512,6 +512,7 @@ export const sv: Record<string, string> = {
   sideChatImageOpen: 'Visa bild i full storlek',
   sideChatImageDialog: 'Bildförhandsvisning',
   sideChatImageClose: 'Stäng bildförhandsvisning',
+  imagePreviewEditDrawio: 'Redigera i Drawio',
   sideChatImageFailed: 'Bildförhandsvisning ej tillgänglig',
   sideChatMentionOpen: 'Öppna {path}',
   sideChatBlockCommandLine: 'Kommandorad {line}',

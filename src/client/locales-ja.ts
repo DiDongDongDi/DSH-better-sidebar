@@ -529,6 +529,7 @@ export const ja: Record<string, string> = {
   sideChatImageOpen: '画像を拡大',
   sideChatImageDialog: '画像プレビュー',
   sideChatImageClose: '画像プレビューを閉じる',
+  imagePreviewEditDrawio: 'Drawio で編集',
   sideChatImageFailed: '画像をプレビューできません',
   sideChatMentionOpen: '{path} を開く',
   sideChatBlockCommandLine: 'コマンド行 {line}',

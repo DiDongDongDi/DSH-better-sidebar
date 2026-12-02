@@ -527,6 +527,7 @@ export const ru: Record<string, string> = {
   sideChatImageOpen: 'Открыть изображение',
   sideChatImageDialog: 'Просмотр изображения',
   sideChatImageClose: 'Закрыть просмотр изображения',
+  imagePreviewEditDrawio: 'Редактировать в Drawio',
   sideChatImageFailed: 'Просмотр изображения недоступен',
   sideChatMentionOpen: 'Открыть {path}',
   sideChatBlockCommandLine: 'Строка команды {line}',

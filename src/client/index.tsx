@@ -26,6 +26,10 @@ import { ContextDiagnosticsHost, createContextDiagnosticsHost, registerContextDi
 import { createNativeSurface } from './native/surface.ts'
 import { isTargetAvailable, openInterceptedLink, registerLinkInterception, shouldTakeOverLink } from './link-intercept.ts'
 import { registerImagePreview } from './image-preview.ts'
+import { drawioEditTarget, drawioSiblingExists } from './drawio-edit.ts'
+import { addressBaseOf } from './address-base.ts'
+import { fileAddressFor } from './resource-address.ts'
+import { claimingNativeKind, openSidebarFile } from './sidebar-file.ts'
 import { registerImeGuard } from './ime-guard.ts'
 import { registerQuoteSource } from './selection-quote.ts'
 import { IconSideCardNav } from './icons.tsx'
@@ -408,7 +412,35 @@ export function apply(ctx: Context): void {
     ctx.effect(
       () => {
         try {
-          return registerImagePreview()
+          return registerImagePreview({
+            // A markdown SVG rendered beside a `.drawio` can jump to the
+            // drawio board. The board claims that file address, so opening
+            // it is the edit surface — this overlay only ever previews.
+            drawioEdit: async (image) => {
+              const target = drawioEditTarget(image.src, sidebarStore.getSnapshot().sessionId)
+              if (target === null) return null
+              // `drawio-board` is dsh-drawio's tab kind. A file it does not
+              // claim has no editor to jump to, so the preview stays a preview.
+              const address = fileAddressFor(
+                target.sessionId,
+                addressBaseOf(ctx, target.sessionId) ?? target.cwd,
+                target.path,
+              )
+              if (claimingNativeKind(ctx, address) !== 'drawio-board') return null
+              if (target.probeUrl !== undefined && !await drawioSiblingExists(target.probeUrl)) return null
+              return {
+                label: t('imagePreviewEditDrawio'),
+                run: () => {
+                  openSidebarFile(
+                    ctx,
+                    target.sessionId,
+                    target.path,
+                    target.cwd === undefined ? {} : { cwd: target.cwd },
+                  )
+                },
+              }
+            },
+          })
         } catch (error) {
           fail('image preview', error)
           return () => {}

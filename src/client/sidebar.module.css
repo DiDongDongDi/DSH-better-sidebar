@@ -2819,6 +2819,13 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
+/* The drawio jump is a word, not a glyph, so it cannot inherit the 36px square. */
+.imagePreviewEdit {
+  width: auto;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
 /* The whole viewport is the pan surface; the enlarged image is clipped here,
    so zooming never grows the backdrop and a click on empty space still closes. */
 .imagePreviewStage {

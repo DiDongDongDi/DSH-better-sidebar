@@ -527,6 +527,7 @@ export const nl: Record<string, string> = {
   sideChatImageOpen: 'Afbeelding vergroten',
   sideChatImageDialog: 'Afbeeldingsvoorbeeld',
   sideChatImageClose: 'Afbeeldingsvoorbeeld sluiten',
+  imagePreviewEditDrawio: 'Bewerken in Drawio',
   sideChatImageFailed: 'Afbeeldingsvoorbeeld niet beschikbaar',
   sideChatMentionOpen: '{path} openen',
   sideChatBlockCommandLine: 'Opdrachtregel {line}',

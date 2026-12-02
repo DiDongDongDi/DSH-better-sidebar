@@ -512,6 +512,7 @@ export const pt: Record<string, string> = {
   sideChatImageOpen: 'Ampliar imagem',
   sideChatImageDialog: 'Pré-visualização da imagem',
   sideChatImageClose: 'Fechar pré-visualização da imagem',
+  imagePreviewEditDrawio: 'Editar no Drawio',
   sideChatImageFailed: 'Pré-visualização da imagem indisponível',
   sideChatMentionOpen: 'Abrir {path}',
   sideChatBlockCommandLine: 'Linha de comando {line}',

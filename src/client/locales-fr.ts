@@ -522,6 +522,7 @@ export const fr: Record<string, string> = {
   sideChatImageOpen: 'Agrandir l’image',
   sideChatImageDialog: 'Aperçu de l’image',
   sideChatImageClose: 'Fermer l’aperçu de l’image',
+  imagePreviewEditDrawio: 'Modifier dans Drawio',
   sideChatImageFailed: 'Aperçu de l’image indisponible',
   sideChatMentionOpen: 'Ouvrir {path}',
   sideChatBlockCommandLine: 'Ligne de commande {line}',

@@ -19,7 +19,7 @@
  *    (Cordis/HMR teardown), so a hidden tab leaves nothing behind.
  * ==================================================================
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   IMAGE_PREVIEW_ATTR,
   imagePreviewTarget,
@@ -249,5 +249,33 @@ describe('openImagePreview', () => {
     image.dispatchEvent(new Event('error'))
     expect(error?.hidden, 'a broken image reports itself').toBe(false)
     open()
+  })
+
+  it('adds an edit jump when the resolver names one, and closes after it runs', async () => {
+    const run = vi.fn()
+    openImagePreview({ src: SRC, alt: 'diagram' }, {
+      drawioEdit: async () => ({ label: 'Edit in Drawio', run }),
+    })
+    await Promise.resolve()
+    const dialog = overlay() as HTMLElement
+    const edit = dialog.querySelector<HTMLButtonElement>('[data-dsh-drawio-edit]')
+    expect(edit?.textContent).toBe('Edit in Drawio')
+    expect(edit?.getAttribute('aria-label')).toBe('Edit in Drawio')
+    edit?.click()
+    expect(run).toHaveBeenCalledOnce()
+    expect(overlay(), 'the preview closes so the board is visible').toBeNull()
+  })
+
+  it('stays a preview when the resolver declines or fails', async () => {
+    const declined = openImagePreview({ src: SRC, alt: '' }, { drawioEdit: async () => null })
+    await Promise.resolve()
+    expect(document.body.querySelector('[data-dsh-drawio-edit]')).toBeNull()
+    declined()
+    const broken = openImagePreview({ src: SRC, alt: '' }, {
+      drawioEdit: async () => { throw new Error('probe failed') },
+    })
+    await Promise.resolve()
+    expect(document.body.querySelector('[data-dsh-drawio-edit]')).toBeNull()
+    broken()
   })
 })

@@ -544,6 +544,7 @@ export const zhMO: Record<string, string> = {
   sideChatImageOpen: '查看大圖',
   sideChatImageDialog: '圖片預覽',
   sideChatImageClose: '關閉圖片預覽',
+  imagePreviewEditDrawio: '在 Drawio 中編輯',
   sideChatImageFailed: '無法預覽圖片',
   sideChatMentionOpen: '開啟 {path}',
   sideChatBlockCommandLine: '指令第 {line} 行',

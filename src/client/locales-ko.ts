@@ -521,6 +521,7 @@ export const ko: Record<string, string> = {
   sideChatImageOpen: '이미지 크게 보기',
   sideChatImageDialog: '이미지 미리보기',
   sideChatImageClose: '이미지 미리보기 닫기',
+  imagePreviewEditDrawio: 'Drawio에서 편집',
   sideChatImageFailed: '이미지를 미리 볼 수 없습니다',
   sideChatMentionOpen: '{path} 열기',
   sideChatBlockCommandLine: '명령어 {line}행',

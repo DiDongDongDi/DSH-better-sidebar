@@ -529,6 +529,7 @@ export const vi: Record<string, string> = {
   sideChatImageOpen: 'Xem ảnh đầy đủ',
   sideChatImageDialog: 'Xem trước ảnh',
   sideChatImageClose: 'Đóng xem trước ảnh',
+  imagePreviewEditDrawio: 'Sửa trong Drawio',
   sideChatImageFailed: 'Không xem trước được ảnh',
   sideChatMentionOpen: 'Mở {path}',
   sideChatBlockCommandLine: 'Dòng lệnh {line}',

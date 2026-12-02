@@ -530,6 +530,7 @@ export const ar: Record<string, string> = {
   sideChatImageOpen: 'عرض الصورة بالحجم الكامل',
   sideChatImageDialog: 'معاينة الصورة',
   sideChatImageClose: 'إغلاق معاينة الصورة',
+  imagePreviewEditDrawio: 'تحرير في Drawio',
   sideChatImageFailed: 'معاينة الصورة غير متاحة',
   sideChatMentionOpen: 'فتح {path}',
   sideChatBlockCommandLine: 'سطر الأمر {line}',

@@ -527,6 +527,7 @@ export const id: Record<string, string> = {
   sideChatImageOpen: 'Perbesar gambar',
   sideChatImageDialog: 'Pratinjau gambar',
   sideChatImageClose: 'Tutup pratinjau gambar',
+  imagePreviewEditDrawio: 'Edit di Drawio',
   sideChatImageFailed: 'Pratinjau gambar tidak tersedia',
   sideChatMentionOpen: 'Buka {path}',
   sideChatBlockCommandLine: 'Baris perintah {line}',

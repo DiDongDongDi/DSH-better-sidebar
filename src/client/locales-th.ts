@@ -529,6 +529,7 @@ export const th: Record<string, string> = {
   sideChatImageOpen: 'ดูรูปขนาดเต็ม',
   sideChatImageDialog: 'ตัวอย่างรูปภาพ',
   sideChatImageClose: 'ปิดตัวอย่างรูปภาพ',
+  imagePreviewEditDrawio: 'แก้ไขใน Drawio',
   sideChatImageFailed: 'ไม่สามารถแสดงตัวอย่างรูปภาพ',
   sideChatMentionOpen: 'เปิด {path}',
   sideChatBlockCommandLine: 'บรรทัดคำสั่ง {line}',
