@@ -14,12 +14,14 @@
  *
  * The listener is document-level CAPTURE, like `link-intercept.ts`, but the
  * claim is a POSITIVE allowlist of plugin-owned container markers: it only ever
- * walks UP from the clicked element (`closest`), never queries the document,
- * and never touches the host main conversation. A remote image the host
- * already put inside its own preview `<button>` is left alone, so the two
- * lightboxes can never both open. The overlay is plain DOM (not a second React
- * root): it has its own complete listener set and a single idempotent disposer,
- * which is what Cordis/HMR teardown needs.
+ * walks UP from the clicked element (`closest`), never queries the document.
+ * Plugin-owned buttons (deliverable thumbnails, attachment chips) keep their
+ * clicks. A host chat preview button — an image-only `<button>` outside those
+ * surfaces — is claimed instead: the host `ImageLightbox` cannot zoom, so the
+ * click is stopped before React opens it and this overlay opens in its place.
+ * The overlay is plain DOM (not a second React root): it has its own complete
+ * listener set and a single idempotent disposer, which is what Cordis/HMR
+ * teardown needs.
  */
 import { isPlainLeftClick } from './link-intercept.ts'
 import { t } from './locales.ts'
@@ -53,7 +55,54 @@ const IGNORE_ATTR = 'data-dsh-image-preview-ignore'
 const MIN_SCALE = 0.2
 const MAX_SCALE = 8
 const ZOOM_STEP = 1.2
+/** One mouse notch (about 100px, or one `DOM_DELTA_LINE`) multiplies by this. */
 const WHEEL_STEP = 1.1
+const WHEEL_PIXELS_PER_STEP = 100
+/** Cap one event so a single spiked delta cannot jump the scale. */
+const WHEEL_PIXEL_CLAMP = 180
+/**
+ * Exponent inside the host image viewer's wheel handler
+ * (`zoom * exp(-delta * 0.01)` in `ZoomViewport`). A forwarded wheel uses it
+ * so the host applies the same factor as {@link wheelZoomFactor}.
+ */
+const HOST_ZOOM_EXPONENT = 0.01
+
+/**
+ * Convert a wheel delta into pixels. Pixel mode is already pixels; one line
+ * is one notch; a page is the viewport height.
+ * @param deltaY - `WheelEvent.deltaY` (negative zooms in).
+ * @param deltaMode - `WheelEvent.deltaMode` (`0` pixel, `1` line, `2` page).
+ * @param pageSize - viewport height used for page-mode deltas.
+ */
+export function wheelPixels(deltaY: number, deltaMode = 0, pageSize = 800): number {
+  if (deltaMode === 1) return deltaY * WHEEL_PIXELS_PER_STEP
+  if (deltaMode === 2) return deltaY * (pageSize > 0 ? pageSize : 800)
+  return deltaY
+}
+
+/**
+ * Scale factor for one wheel event. A notch of about 100px is {@link WHEEL_STEP};
+ * a trackpad tick of a few pixels is a fraction of that, so a small flick no
+ * longer multiplies by a full step on every event.
+ * @param deltaY - `WheelEvent.deltaY`.
+ * @param deltaMode - `WheelEvent.deltaMode`.
+ * @param pageSize - viewport height used for page-mode deltas.
+ */
+export function wheelZoomFactor(deltaY: number, deltaMode = 0, pageSize = 800): number {
+  const pixels = Math.max(-WHEEL_PIXEL_CLAMP, Math.min(WHEEL_PIXEL_CLAMP, wheelPixels(deltaY, deltaMode, pageSize)))
+  if (pixels === 0) return 1
+  return Math.pow(WHEEL_STEP, -pixels / WHEEL_PIXELS_PER_STEP)
+}
+
+/**
+ * `deltaY` to hand the host image viewer so its `exp(-delta * 0.01)` zoom
+ * matches {@link wheelZoomFactor} for the same pixel distance.
+ * @param pixels - signed pixel delta from {@link wheelPixels} (negative zooms in).
+ */
+export function hostImageWheelDelta(pixels: number): number {
+  const clamped = Math.max(-WHEEL_PIXEL_CLAMP, Math.min(WHEEL_PIXEL_CLAMP, pixels))
+  return clamped * Math.log(WHEEL_STEP) / WHEEL_PIXELS_PER_STEP / HOST_ZOOM_EXPONENT
+}
 
 /** What one click wants to show: the URL the previewed `<img>` already loaded. */
 export interface ImagePreviewTarget {
@@ -83,6 +132,37 @@ export function imagePreviewTarget(target: EventTarget | null): ImagePreviewTarg
   const src = (image.currentSrc || image.getAttribute('src') || '').trim()
   if (src === '' || /^(?:javascript|vbscript|data:text\/html):/i.test(src)) return null
   return { src, alt: image.getAttribute('alt') ?? '' }
+}
+
+/**
+ * The host chat lightbox opener: an image-only button that is NOT inside a
+ * plugin surface. The host `ImageLightbox` has no zoom, so a plain click on
+ * this button is replaced by {@link openImagePreview}. Buttons inside plugin
+ * surfaces stay with their owners (thumbnails, chips).
+ * @param target - The click's `event.target`.
+ * @returns The image the host would have previewed, or null.
+ */
+export function conversationImageTarget(target: EventTarget | null): ImagePreviewTarget | null {
+  if (target === null || typeof (target as Element).closest !== 'function') return null
+  const element = target as Element
+  if (element.closest(`[role="dialog"], [${IMAGE_PREVIEW_ATTR}]`) !== null) return null
+  const button = element.closest('button')
+  if (button === null || button.closest(IMAGE_SURFACE_SELECTOR) !== null) return null
+  if (button.hasAttribute('aria-haspopup')) return null
+  const image = button.querySelector('img')
+  if (image === null || isDecorativeIcon(image)) return null
+  if (!buttonIsImageOnly(button)) return null
+  const src = (image.currentSrc || image.getAttribute('src') || '').trim()
+  if (src === '' || /^(?:javascript|vbscript|data:text\/html):/i.test(src)) return null
+  return { src, alt: image.getAttribute('alt') ?? '' }
+}
+
+/** A lightbox opener contains the picture and no other label. Text next to
+ *  the image (a chip, a retry control) means the button has its own action. */
+function buttonIsImageOnly(button: Element): boolean {
+  const clone = button.cloneNode(true) as Element
+  for (const image of clone.querySelectorAll('img')) image.remove()
+  return (clone.textContent ?? '').trim() === ''
 }
 
 /** Small explicitly-sized, unlabelled `<img>` is UI chrome (e.g. a 14px file
@@ -269,10 +349,14 @@ export function openImagePreview(target: ImagePreviewTarget, opts: ImagePreviewO
   const onMouseUp = (): void => { drag = null }
   const onWheel = (event: WheelEvent): void => {
     // A React synthetic wheel listener is passive; a native one is required
-    // so the page behind the modal does not scroll while zooming.
+    // so the page behind the modal does not scroll while zooming. The factor
+    // follows the delta, so a trackpad tick is a small step and a mouse notch
+    // is one {@link WHEEL_STEP}.
     event.preventDefault()
+    if (event.deltaY === 0) return
     const box = stage.getBoundingClientRect()
-    zoom(event.deltaY < 0 ? WHEEL_STEP : 1 / WHEEL_STEP, event.clientX - box.left, event.clientY - box.top)
+    const factor = wheelZoomFactor(event.deltaY, event.deltaMode, box.height)
+    zoom(factor, event.clientX - box.left, event.clientY - box.top)
   }
   const onKey = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') { close(); return }
@@ -307,22 +391,57 @@ export function openImagePreview(target: ImagePreviewTarget, opts: ImagePreviewO
 export function registerImagePreview(opts: ImagePreviewOptions = {}): () => void {
   const doc = opts.doc ?? document
   let currentClose: (() => void) | null = null
+  // A file-drag on a host chat image ends in a click. The host suppresses that
+  // click on the image itself, which runs AFTER this capture listener, so the
+  // gesture is tracked here and a drag is left for the host.
+  let gesture: { dragged: boolean } | null = null
+  const onPointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0) return
+    gesture = { dragged: false }
+    const originX = event.clientX
+    const originY = event.clientY
+    const onMove = (move: PointerEvent): void => {
+      if (gesture === null || (move.buttons & 1) === 0) return
+      if (Math.hypot(move.clientX - originX, move.clientY - originY) > 6) gesture.dragged = true
+    }
+    const onUp = (): void => {
+      doc.removeEventListener('pointermove', onMove, true)
+      doc.removeEventListener('pointerup', onUp, true)
+    }
+    doc.addEventListener('pointermove', onMove, true)
+    doc.addEventListener('pointerup', onUp, true)
+  }
+  const onDragStart = (): void => {
+    if (gesture !== null) gesture.dragged = true
+  }
   const onClick = (event: MouseEvent): void => {
     if (!isPlainLeftClick(event) || event.defaultPrevented) return
-    const target = imagePreviewTarget(event.target)
+    const pluginTarget = imagePreviewTarget(event.target)
+    const hostTarget = pluginTarget === null ? conversationImageTarget(event.target) : null
+    const dragged = gesture?.dragged === true
+    if (gesture !== null) gesture.dragged = false
+    if (hostTarget !== null && dragged) return
+    const target = pluginTarget ?? hostTarget
     if (target === null) return
     // The image may sit inside an `<a href>` (a saved sidechat image opens a
     // new tab today); preventDefault keeps that navigation from doubling the
-    // preview. Every other click falls through untouched.
+    // preview. A host chat button is also stopped here, before React's
+    // delegated click opens the unzoomable lightbox. Every other click falls
+    // through untouched.
     event.preventDefault()
+    if (hostTarget !== null) event.stopPropagation()
     currentClose?.()
     currentClose = openImagePreview(target, {
       ...opts,
       onClose: () => { currentClose = null; opts.onClose?.() },
     })
   }
+  doc.addEventListener('pointerdown', onPointerDown, true)
+  doc.addEventListener('dragstart', onDragStart, true)
   doc.addEventListener('click', onClick, true)
   return () => {
+    doc.removeEventListener('pointerdown', onPointerDown, true)
+    doc.removeEventListener('dragstart', onDragStart, true)
     doc.removeEventListener('click', onClick, true)
     currentClose?.()
     currentClose = null

@@ -26,6 +26,7 @@ import { ContextDiagnosticsHost, createContextDiagnosticsHost, registerContextDi
 import { createNativeSurface } from './native/surface.ts'
 import { isTargetAvailable, openInterceptedLink, registerLinkInterception, shouldTakeOverLink } from './link-intercept.ts'
 import { registerImagePreview } from './image-preview.ts'
+import { registerHostImageZoom } from './image-viewer-zoom.ts'
 import { DRAWIO_OPEN_FILE_EVENT, drawioEditTarget, resolveDrawioOpen } from './drawio-edit.ts'
 import { addressBaseOf } from './address-base.ts'
 import { fileAddressFor } from './resource-address.ts'
@@ -456,6 +457,21 @@ export function apply(ctx: Context): void {
         }
       },
       'dsh-better-sidebar: markdown image preview',
+    )
+
+    // The host image file viewer (png/jpg/…) only pinches and hides its
+    // toolbar. A plain wheel over that picture uses the same gentle scale as
+    // the markdown overlay, and the +/- bar stays on screen.
+    ctx.effect(
+      () => {
+        try {
+          return registerHostImageZoom()
+        } catch (error) {
+          fail('image viewer zoom', error)
+          return () => {}
+        }
+      },
+      'dsh-better-sidebar: host image viewer zoom',
     )
 
     ctx.effect(

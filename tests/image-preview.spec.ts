@@ -8,8 +8,10 @@
  * them. So the plugin owns a fullscreen overlay instead:
  *
  * 1. The claim is a POSITIVE allowlist of plugin-owned container markers,
- *    walked UP from the clicked element only. An image in the host main
- *    conversation, or in the host's own `ImageLightbox` button, stays inert.
+ *    walked UP from the clicked element only. An image-only button OUTSIDE
+ *    those surfaces is the host chat lightbox: that click is taken so the
+ *    zoomable overlay replaces the host dialog. Buttons inside a plugin
+ *    surface stay with their owners.
  * 2. Only an unmodified left click is claimed; modified clicks fall through,
  *    and an already-`defaultPrevented` click is never stolen.
  * 3. One overlay at a time: `role="dialog"`, `aria-modal="true"`, the same
@@ -22,9 +24,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   IMAGE_PREVIEW_ATTR,
+  conversationImageTarget,
   imagePreviewTarget,
   openImagePreview,
   registerImagePreview,
+  wheelZoomFactor,
 } from '../src/client/image-preview.ts'
 
 /** A local image URL shaped exactly like the plugin media route. */
@@ -120,6 +124,42 @@ describe('imagePreviewTarget', () => {
   })
 })
 
+describe('conversationImageTarget', () => {
+  it('claims an image-only button outside plugin surfaces (the host chat lightbox)', () => {
+    const host = document.createElement('div')
+    host.innerHTML = `<button type="button"><img src="${SRC}" alt="diagram"></button>`
+    document.body.appendChild(host)
+    expect(conversationImageTarget(imageOf(host))).toEqual({ src: SRC, alt: 'diagram' })
+    expect(imagePreviewTarget(imageOf(host)), 'the plugin allowlist still ignores the host chat').toBeNull()
+  })
+
+  it('leaves plugin buttons, labelled buttons, icons and dialogs alone', () => {
+    const plugin = surface(`<button type="button"><img src="${SRC}" alt="diagram"></button>`)
+    expect(conversationImageTarget(imageOf(plugin)), 'a plugin button keeps its own click').toBeNull()
+
+    const labeled = document.createElement('div')
+    labeled.innerHTML = `<button type="button"><img src="${SRC}" alt="a">下载</button>`
+    document.body.appendChild(labeled)
+    expect(conversationImageTarget(imageOf(labeled))).toBeNull()
+
+    const icon = document.createElement('div')
+    icon.innerHTML = '<button type="button"><img src="/icon.png" alt="" width="14" height="14"></button>'
+    document.body.appendChild(icon)
+    expect(conversationImageTarget(imageOf(icon))).toBeNull()
+
+    const menu = document.createElement('div')
+    menu.innerHTML = `<button type="button" aria-haspopup="menu"><img src="${SRC}" alt="a"></button>`
+    document.body.appendChild(menu)
+    expect(conversationImageTarget(imageOf(menu))).toBeNull()
+
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.innerHTML = `<button type="button"><img src="${SRC}" alt="a"></button>`
+    document.body.appendChild(dialog)
+    expect(conversationImageTarget(imageOf(dialog))).toBeNull()
+  })
+})
+
 describe('registerImagePreview', () => {
   it('opens a fullscreen dialog reusing the authored URL, and closes on Esc', () => {
     register()
@@ -187,6 +227,29 @@ describe('registerImagePreview', () => {
     expect(overlay(), 'a claimed click is not stolen').toBeNull()
   })
 
+  it('replaces the host chat lightbox and ignores the click that ends a drag', () => {
+    register()
+    const host = document.createElement('div')
+    host.innerHTML = `<button type="button"><img src="${SRC}" alt="diagram"></button>`
+    document.body.appendChild(host)
+    const image = imageOf(host)
+    let bubbled = false
+    host.addEventListener('click', () => { bubbled = true })
+
+    image.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 0, clientY: 0 }))
+    document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 40, clientY: 0, buttons: 1 }))
+    const dragged = clickImage(image)
+    expect(dragged.defaultPrevented, 'a drag is not a preview click').toBe(false)
+    expect(bubbled, 'the host still sees a drag-click so it can suppress it').toBe(true)
+    expect(overlay()).toBeNull()
+
+    bubbled = false
+    const event = clickImage(image)
+    expect(event.defaultPrevented).toBe(true)
+    expect(bubbled, 'a plain click never reaches the host lightbox').toBe(false)
+    expect(overlay()?.querySelector('img')?.getAttribute('src')).toBe(SRC)
+  })
+
   it('does not navigate when the image sits inside an anchor', () => {
     register()
     const host = surface(`<a href="${SRC}" target="_blank"><img src="${SRC}"></a>`)
@@ -227,6 +290,17 @@ describe('openImagePreview', () => {
     dialog.dispatchEvent(wheel)
     expect(wheel.defaultPrevented, 'the page must not scroll behind the modal').toBe(true)
     expect(image.style.transform).toContain('scale(1.1)')
+    buttons[2]?.click()
+    expect(image.style.transform).toContain('scale(1)')
+
+    // A trackpad tick is a few pixels, not a full notch. It must move the
+    // scale by a fraction of 10%, not by another 1.1.
+    const small = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -10 })
+    dialog.dispatchEvent(small)
+    const smallScale = Number(/scale\(([^)]+)\)/u.exec(image.style.transform)?.[1])
+    expect(smallScale).toBeCloseTo(wheelZoomFactor(-10), 5)
+    expect(smallScale).toBeGreaterThan(1)
+    expect(smallScale).toBeLessThan(1.02)
     buttons[2]?.click()
     expect(image.style.transform).toContain('scale(1)')
     open()
