@@ -317,6 +317,7 @@ export const ar: Record<string, string> = {
   openEditor: 'فتح المحرّر',
   referenceFile: '@ملف',
   addToConversation: 'إضافة إلى المحادثة',
+  quoteImageMarkdown: 'اقتباس Markdown إلى المحادثة',
   quoteChip: 'اقتباس {where}',
   copyRelative: 'نسخ المسار النسبي',
   copyAbsolute: 'نسخ المسار المطلق',

@@ -312,6 +312,7 @@ export const ru: Record<string, string> = {
   openEditor: 'Открыть редактор',
   referenceFile: '@файл',
   addToConversation: 'Добавить в диалог',
+  quoteImageMarkdown: 'Цитировать Markdown в диалог',
   quoteChip: 'Цитата {where}',
   copyRelative: 'Копировать относительный путь',
   copyAbsolute: 'Копировать абсолютный путь',

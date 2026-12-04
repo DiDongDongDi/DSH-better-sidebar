@@ -23,6 +23,7 @@
  * listener set and a single idempotent disposer, which is what Cordis/HMR
  * teardown needs.
  */
+import { IMAGE_MARKDOWN_ATTR, markdownForImage } from './image-markdown-source.tsx'
 import { isPlainLeftClick } from './link-intercept.ts'
 import { t } from './locales.ts'
 import css from './sidebar.module.css'
@@ -108,6 +109,12 @@ export function hostImageWheelDelta(pixels: number): number {
 export interface ImagePreviewTarget {
   src: string
   alt: string
+  /**
+   * The picture's markdown, when it could be recovered. Stamped on the overlay
+   * image so a right-click there can quote it after the source element is no
+   * longer an ancestor.
+   */
+  markdown?: string
 }
 
 /**
@@ -234,6 +241,9 @@ export function openImagePreview(target: ImagePreviewTarget, opts: ImagePreviewO
   image.alt = target.alt
   image.draggable = false
   image.src = target.src
+  if (target.markdown !== undefined && target.markdown !== '') {
+    image.setAttribute(IMAGE_MARKDOWN_ATTR, target.markdown)
+  }
   stage.appendChild(image)
 
   const hint = doc.createElement('div')
@@ -430,8 +440,13 @@ export function registerImagePreview(opts: ImagePreviewOptions = {}): () => void
     // through untouched.
     event.preventDefault()
     if (hostTarget !== null) event.stopPropagation()
+    const sourceImage = event.target instanceof Element ? event.target.closest('img') : null
+    const markdown = sourceImage instanceof HTMLImageElement ? markdownForImage(sourceImage) : undefined
     currentClose?.()
-    currentClose = openImagePreview(target, {
+    currentClose = openImagePreview({
+      ...target,
+      ...(markdown !== undefined ? { markdown } : {}),
+    }, {
       ...opts,
       onClose: () => { currentClose = null; opts.onClose?.() },
     })

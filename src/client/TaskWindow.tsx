@@ -26,6 +26,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { Context, SidebarTeamTaskView } from '../context-types.ts'
 import { api } from './api.ts'
+import { ImageMarkdownSource } from './image-markdown-source.tsx'
 import { markdownTextProps } from './markdown-labels.tsx'
 import { useMarkdownSurface } from './use-markdown-surface.ts'
 import { FloatingWindow } from './FloatingWindow.tsx'
@@ -134,17 +135,19 @@ function TaskViewBody(props: {
         {body === ''
           ? <div className={css.popHint}>{t('teamTaskNoDescription')}</div>
           : (
-            <MarkdownDelegateProvider openFile={surface.openFile}>
-              <MarkdownText
-                {...markdownTextProps(surface.rewrite(body), {
-                  copyLabel: t('copy'),
-                  copiedLabel: t('copied'),
-                  codeLabel: t('codeBlockTitle'),
-                  wrapLabel: t('codeBlockWrap'),
-                  unwrapLabel: t('codeBlockUnwrap'),
-                })}
-              />
-            </MarkdownDelegateProvider>
+            <ImageMarkdownSource text={body}>
+              <MarkdownDelegateProvider openFile={surface.openFile}>
+                <MarkdownText
+                  {...markdownTextProps(surface.rewrite(body), {
+                    copyLabel: t('copy'),
+                    copiedLabel: t('copied'),
+                    codeLabel: t('codeBlockTitle'),
+                    wrapLabel: t('codeBlockWrap'),
+                    unwrapLabel: t('codeBlockUnwrap'),
+                  })}
+                />
+              </MarkdownDelegateProvider>
+            </ImageMarkdownSource>
           )}
       </div>
       <div className={css.taskField}>

@@ -2154,6 +2154,40 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
   background: var(--dsw-alias-button-floating-hover);
 }
 
+/* Right-click fallback when the host image menu service is absent. Sits above
+   the fullscreen image preview (z-index 1000) so a quote from the enlarged
+   picture stays reachable. */
+.imageMarkdownMenu {
+  position: fixed;
+  z-index: 1100;
+  min-width: 160px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base));
+}
+
+.imageMarkdownMenuItem {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xxs-12);
+  text-align: start;
+  cursor: pointer;
+}
+
+.imageMarkdownMenuItem:hover,
+.imageMarkdownMenuItem:focus-visible {
+  background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-interactive-bg-hover));
+}
+
 .editorPdf {
   flex: 1;
   min-height: 0;

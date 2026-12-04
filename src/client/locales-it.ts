@@ -307,6 +307,7 @@ export const it: Record<string, string> = {
   openEditor: 'Apri editor',
   referenceFile: '@file',
   addToConversation: 'Aggiungi alla conversazione',
+  quoteImageMarkdown: 'Cita il Markdown nella conversazione',
   quoteChip: 'Citazione {where}',
   copyRelative: 'Copia percorso relativo',
   copyAbsolute: 'Copia percorso assoluto',

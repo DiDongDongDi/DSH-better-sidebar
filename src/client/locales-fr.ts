@@ -309,6 +309,7 @@ export const fr: Record<string, string> = {
   openEditor: 'Ouvrir l’éditeur',
   referenceFile: '@fichier',
   addToConversation: 'Ajouter à la discussion',
+  quoteImageMarkdown: 'Citer le Markdown dans la discussion',
   quoteChip: 'Citation {where}',
   copyRelative: 'Copier le chemin relatif',
   copyAbsolute: 'Copier le chemin absolu',

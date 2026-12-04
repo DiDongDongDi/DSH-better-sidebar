@@ -48,6 +48,7 @@ import { insertQuoteChip, type QuoteSelection } from './selection-quote.ts'
 import { analyzeMarkdownHtml } from './markdown-html.ts'
 import { LazyMermaidMarkdown, MarkdownDocument, type MarkdownHtmlMedia } from './MarkdownHtml.tsx'
 import { LargeFileView } from './LargeFileView.tsx'
+import { useImageMarkdownSource } from './image-markdown-source.tsx'
 import { useMarkdownSurface } from './use-markdown-surface.ts'
 import { MdToc } from './md-toc.tsx'
 import { splitMermaidBlocks } from './mermaid-blocks.ts'
@@ -1026,6 +1027,9 @@ export function TextEditor(props: FileViewerProps) {
   const previewText = markdown
     ? rewriteLocalMarkdownLinks(previewMdText, path, scope.cwd)
     : previewMdText
+  // Original source (wiki embeds still intact), so a right-click quotes
+  // `![[diagram.png]]` rather than the rewritten media URL.
+  useImageMarkdownSource(mdRef, markdown && mode === 'preview' ? mdText : undefined)
   /** md/mermaid block split for the preview (mermaid fences lift out). Split
    *  only in preview mode: edit-mode keystrokes must not re-scan the source. */
   const mdBlocks = useMemo(

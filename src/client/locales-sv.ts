@@ -299,6 +299,7 @@ export const sv: Record<string, string> = {
   openEditor: 'Öppna editor',
   referenceFile: '@fil',
   addToConversation: 'Lägg till i konversation',
+  quoteImageMarkdown: 'Citera Markdown i konversationen',
   quoteChip: 'Citat {where}',
   copyRelative: 'Kopiera relativ sökväg',
   copyAbsolute: 'Kopiera absolut sökväg',

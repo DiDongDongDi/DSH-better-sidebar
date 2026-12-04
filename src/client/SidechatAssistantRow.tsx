@@ -2,6 +2,7 @@
  * enhance only this real row root while it is visible and durably identified. */
 import { useLayoutEffect, useRef } from 'react'
 import { MarkdownText, type MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useImageMarkdownSource } from './image-markdown-source.tsx'
 import { markdownTextProps, type MarkdownCopyLabels } from './markdown-labels.tsx'
 import { attachSidechatSurface, isSidechatSurfaceIdentity } from './sidechat-surface.ts'
 import type { SidechatTranscriptRow } from './sidechat-transcript.ts'
@@ -29,6 +30,7 @@ export function SidechatAssistantRow(props: {
   const { row, labels, rewrite, fileMentions, surface } = props
   const { service, threadId, visible, sendPrompt } = surface
   const renderedText = rewrite(row)
+  useImageMarkdownSource(rootRef, row.text)
   useLayoutEffect(() => {
     const root = rootRef.current
     if (!visible || !row.settled || root === null || threadId === undefined

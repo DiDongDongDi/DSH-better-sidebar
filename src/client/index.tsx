@@ -27,6 +27,7 @@ import { createNativeSurface } from './native/surface.ts'
 import { isTargetAvailable, openInterceptedLink, registerLinkInterception, shouldTakeOverLink } from './link-intercept.ts'
 import { registerImagePreview } from './image-preview.ts'
 import { registerHostImageZoom } from './image-viewer-zoom.ts'
+import { quoteImageMarkdown, registerImageMarkdownMenu, type ImageContextMenus } from './image-markdown-menu.ts'
 import { DRAWIO_OPEN_FILE_EVENT, drawioEditTarget, resolveDrawioOpen } from './drawio-edit.ts'
 import { addressBaseOf } from './address-base.ts'
 import { fileAddressFor } from './resource-address.ts'
@@ -457,6 +458,32 @@ export function apply(ctx: Context): void {
         }
       },
       'dsh-better-sidebar: markdown image preview',
+    )
+
+    // Right-click a picture → quote its markdown into the composer. Plugin
+    // surfaces open the host image menu when that service exists; the quote
+    // action is also registered for pictures the host conversation already menus.
+    ctx.effect(
+      () => {
+        try {
+          let menus: ImageContextMenus | undefined
+          try {
+            menus = ctx.get('contextMenus') as ImageContextMenus | undefined
+          } catch {
+            // Older hosts have no image menu service; the fallback menu still quotes.
+            menus = undefined
+          }
+          return registerImageMarkdownMenu({
+            menus,
+            sessionId: () => sidebarStore.getSnapshot().sessionId,
+            quote: (sessionId, markdown) => { quoteImageMarkdown(ctx, sessionId, markdown) },
+          })
+        } catch (error) {
+          fail('image markdown menu', error)
+          return () => {}
+        }
+      },
+      'dsh-better-sidebar: image markdown menu',
     )
 
     // The host image file viewer (png/jpg/…) only pinches and hides its

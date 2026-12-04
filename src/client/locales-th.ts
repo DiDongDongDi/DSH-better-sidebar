@@ -316,6 +316,7 @@ export const th: Record<string, string> = {
   openEditor: 'เปิดตัวแก้ไข',
   referenceFile: '@ไฟล์',
   addToConversation: 'เพิ่มไปยังแชท',
+  quoteImageMarkdown: 'อ้างอิง Markdown ไปยังแชท',
   quoteChip: 'อ้างอิง {where}',
   copyRelative: 'คัดลอกพาธสัมพัทธ์',
   copyAbsolute: 'คัดลอกพาธ absolute',

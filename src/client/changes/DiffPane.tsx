@@ -23,6 +23,7 @@ import { MARKDOWN_IMAGE_DIR_DEFAULT } from '../../prefs-shared.ts'
 import type { SessionScope } from '../api.ts'
 import { api, htmlUrl } from '../api.ts'
 import { hostHttpBase } from '../desktop-env.ts'
+import { ImageMarkdownSource } from '../image-markdown-source.tsx'
 import { t } from '../locales.ts'
 import { baseName } from '../paths.ts'
 import { resolveSidebarPath } from '../paths.ts'
@@ -203,11 +204,13 @@ function MdReadingView(props: {
   return (
     <div className={css.paneBody} ref={surface.surfaceRef}>
       <div className={css.mdBody}>
-        <MarkdownDelegateProvider openFile={surface.openFile}>
-          {hasMermaid
-            ? <LazyMermaidMarkdown text={text} codeLabels={codeLabels} pathImages={pathImages} />
-            : <MarkdownText {...markdownTextProps(text, codeLabels, pathImages)} />}
-        </MarkdownDelegateProvider>
+        <ImageMarkdownSource text={props.text}>
+          <MarkdownDelegateProvider openFile={surface.openFile}>
+            {hasMermaid
+              ? <LazyMermaidMarkdown text={text} codeLabels={codeLabels} pathImages={pathImages} />
+              : <MarkdownText {...markdownTextProps(text, codeLabels, pathImages)} />}
+          </MarkdownDelegateProvider>
+        </ImageMarkdownSource>
       </div>
     </div>
   )

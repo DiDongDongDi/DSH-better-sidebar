@@ -316,6 +316,7 @@ export const tr: Record<string, string> = {
   openEditor: 'Düzenleyiciyi aç',
   referenceFile: '@dosya',
   addToConversation: 'Sohbete ekle',
+  quoteImageMarkdown: "Markdown'u sohbete alıntıla",
   quoteChip: 'Alıntı {where}',
   copyRelative: 'Göreli yolu kopyala',
   copyAbsolute: 'Mutlak yolu kopyala',

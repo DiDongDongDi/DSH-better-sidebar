@@ -316,6 +316,7 @@ export const ja: Record<string, string> = {
   openEditor: 'エディターで開く',
   referenceFile: '@ファイル',
   addToConversation: '会話に追加',
+  quoteImageMarkdown: 'Markdown を会話に引用',
   quoteChip: '引用 {where}',
   copyRelative: '相対パスをコピー',
   copyAbsolute: '絶対パスをコピー',

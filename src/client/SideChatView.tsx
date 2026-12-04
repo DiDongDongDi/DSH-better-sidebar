@@ -71,6 +71,7 @@ import {
   type TerminalBlockLabels,
   type WebBlockLabels,
 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { ImageMarkdownSource } from './image-markdown-source.tsx'
 import { markdownLabels, markdownTextProps } from './markdown-labels.tsx'
 import { producedFilePaths, resolveProducedPath } from './sidechat-mentions.ts'
 import {
@@ -611,14 +612,18 @@ function ForkBlock(props: {
             // The same presentation block a user row renders, so the inherited
             // question can never drift from the thread's own bubbles.
             <div className={css.sidechatUser} data-sidechat-fork-question="">
-              <MarkdownText {...markdownTextProps(props.rewrite(props.user), props.labels)} />
+              <ImageMarkdownSource text={props.user}>
+                <MarkdownText {...markdownTextProps(props.rewrite(props.user), props.labels)} />
+              </ImageMarkdownSource>
             </div>
           )}
         {props.answer === undefined || props.answer === ''
           ? null
           : (
             <div className={css.sidechatAssistant}>
-              <MarkdownText {...markdownTextProps(props.rewrite(props.answer), props.labels)} />
+              <ImageMarkdownSource text={props.answer}>
+                <MarkdownText {...markdownTextProps(props.rewrite(props.answer), props.labels)} />
+              </ImageMarkdownSource>
             </div>
           )}
         {/* The same line closes the block: the inherited context stops here, so
@@ -721,7 +726,11 @@ function renderRow(row: SidechatTranscriptRow, labels: RowLabels, surface: RowSu
     case 'user':
       return (
         <div key={key} className={css.sidechatUser}>
-          {row.text !== '' && <MarkdownText {...markdownTextProps(surface.rewrite(row), labels, undefined, surface.mentions)} />}
+          {row.text !== '' && (
+            <ImageMarkdownSource text={row.text}>
+              <MarkdownText {...markdownTextProps(surface.rewrite(row), labels, undefined, surface.mentions)} />
+            </ImageMarkdownSource>
+          )}
           <SidechatImages visible={genui.visible} childId={genui.threadId} messageId={row.messageId} images={row.images} />
           {row.attachments === undefined || row.attachments.every(a => a.kind !== 'file')
             ? null
@@ -764,7 +773,9 @@ function renderRow(row: SidechatTranscriptRow, labels: RowLabels, surface: RowSu
           meta={t('sideChatReasoningSummary', { chars: row.text.length })}
           streaming={!row.settled}
         >
-          <MarkdownText {...markdownTextProps(surface.rewrite(row), labels, undefined, surface.mentions)} />
+          <ImageMarkdownSource text={row.text}>
+            <MarkdownText {...markdownTextProps(surface.rewrite(row), labels, undefined, surface.mentions)} />
+          </ImageMarkdownSource>
         </CollapsibleRow>
       )
     case 'injection':
@@ -2164,7 +2175,11 @@ export function SideChatView(props: {
           {pendingRows.map(item => (
             <div key={`pending:${item.id}`} className={css.sidechatPending}>
               <div className={css.sidechatPendingText}>
-                {item.text !== '' && <MarkdownText {...markdownTextProps(rewriteChatText(item.text), rowLabels)} />}
+                {item.text !== '' && (
+                  <ImageMarkdownSource text={item.text}>
+                    <MarkdownText {...markdownTextProps(rewriteChatText(item.text), rowLabels)} />
+                  </ImageMarkdownSource>
+                )}
                 <SidechatImages visible={visible} childId={threadId} messageId={item.id} images={item.images} />
               </div>
               <div className={css.sidechatPendingMeta}>
@@ -2187,7 +2202,11 @@ export function SideChatView(props: {
           {showEcho && echo !== null && (
             <div className={css.sidechatPending}>
               <div className={css.sidechatPendingText}>
-                {echo.text !== '' && <MarkdownText {...markdownTextProps(rewriteChatText(echo.text), rowLabels)} />}
+                {echo.text !== '' && (
+                  <ImageMarkdownSource text={echo.text}>
+                    <MarkdownText {...markdownTextProps(rewriteChatText(echo.text), rowLabels)} />
+                  </ImageMarkdownSource>
+                )}
                 {echo.hasImages && <span role="status">{t('sideChatImageLoading')}</span>}
               </div>
               <div className={css.sidechatPendingMeta}>
