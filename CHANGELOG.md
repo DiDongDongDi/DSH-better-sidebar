@@ -2,6 +2,11 @@
 
 > 本文档收录 dsh-better-sidebar 的完整发布历史（最新版摘要见 [README](README_ZH.md)；同步发布于 [GitHub Releases](https://github.com/omdsh-dev/DSH-better-sidebar/releases)）。
 
+### v0.34.0-alpha.5
+
+- ☑️ **Markdown 预览里的任务勾选框可以点击，并写回文件**：宿主渲染器把 GFM 任务列表的 checkbox 画成禁用。预览现在会把能对上源码的勾选框放开；点一下把对应的 `[ ]` / `[x]` / `[X]` 翻一个字符，并立刻按编辑器现有的保存路径写入文件（带 mtime 冲突检测）。前言和代码块里的示例不会被当成勾选框；对不上渲染结果时保持禁用，避免改错行。保存完成、宿主重新载入之前，预览停在刚写入的文本上，勾选不会弹回去。
+  - 🧪 测试：`tests/markdown-task.spec.ts`、`tests/markdown-task-toggle.spec.tsx`。
+
 ### v0.34.0-alpha.4
 
 - 在上游 v0.34.0-alpha.3 之上保留本 fork 的 Markdown 能力：Obsidian `![[图片]]` 嵌入、点击全屏预览（缩放与平移）、从 SVG 预览打开并编辑 drawio、图片右键引用 Markdown，以及编辑器跟随磁盘变更。这些文案补进了上游保留的八种官方语言。

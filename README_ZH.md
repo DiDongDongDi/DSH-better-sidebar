@@ -105,6 +105,10 @@ dsh plugin --profile web add dsh-better-sidebar@latest
 
 ## 🆕 最近更新
 
+**v0.34.0-alpha.5 — Markdown 预览里的任务勾选框可以点，并写回文件**
+
+- **预览里的 `- [ ]` / `- [x]` 可以直接勾选**：点一下就改源码里对应的那一个括号，并立刻保存。前言和代码块里的示例不会被勾到；对不上渲染结果时勾选框保持禁用。
+
 **v0.34.0-alpha.4 — 合入上游 v0.34.0-alpha.3，并保留本 fork 的 Markdown 能力**
 
 - **Markdown 图片相关能力继续可用**：Obsidian `![[图片]]` 嵌入、点击全屏预览（缩放与平移）、从 SVG 预览打开并编辑 drawio、图片右键引用 Markdown，以及编辑器跟随磁盘变更。

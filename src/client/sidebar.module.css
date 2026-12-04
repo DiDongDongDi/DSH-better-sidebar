@@ -1823,6 +1823,13 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
   font: var(--dsw-font-xs-13);
 }
 
+/* Task checkboxes are drawn disabled by the host renderer. The preview
+   enables the ones it can map back onto the source (see markdown-task.ts);
+   the enabled ones are the click target that writes the file. */
+.editorMd :global(li.task-list-item) :global(input[type='checkbox']:not(:disabled)) {
+  cursor: pointer;
+}
+
 /* The DSH CodeBlock banner is position:sticky (top:0, z-index:6) so a block
    keeps its copy action reachable inside a per-message scroll container —
    the right call in chat, where each block owns its scroll box. In the file

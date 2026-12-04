@@ -105,6 +105,10 @@ If something fails, check the FAQ table in https://github.com/omdsh-dev/DSH-bett
 
 ## 🆕 Recent Updates
 
+**v0.34.0-alpha.5 — task checkboxes in the Markdown preview toggle and save**
+
+- **`- [ ]` / `- [x]` in the preview can be clicked**: one click flips that bracket in the source and saves. Examples in frontmatter and code fences are not checkboxes; if the rendered boxes do not match the source, they stay disabled.
+
 **v0.34.0-alpha.4 — upstream v0.34.0-alpha.3, plus this fork's Markdown tools**
 
 - **Markdown images stay editable here**: Obsidian `![[image]]` embeds, click-to-fullscreen preview with zoom and pan, opening and editing a drawio diagram from its SVG preview, quoting an image's Markdown from its context menu, and editors that follow changes on disk.

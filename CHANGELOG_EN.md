@@ -4,6 +4,11 @@
 >
 > 📝 The Chinese [CHANGELOG](./CHANGELOG.md) is the authoritative, item-by-item record; this file carries the English summaries and has historically lagged behind it. Where the two disagree, the Chinese one is current.
 
+### v0.34.0-alpha.5
+
+- ☑️ **Task checkboxes in the Markdown preview are clickable and write the file**: the host renderer draws GFM task inputs disabled. The preview enables the ones it can map onto the source; a click flips that one `[ ]` / `[x]` / `[X]` character and saves through the editor's existing write path (mtime conflict check included). Tasks in frontmatter and fenced examples are not checkboxes; when the rendered inputs do not line up with the source, they stay disabled so the wrong line cannot be written. Until the host reloads, the preview keeps showing the text just saved, so the tick does not bounce back.
+  - 🧪 Tests: `tests/markdown-task.spec.ts`, `tests/markdown-task-toggle.spec.tsx`.
+
 ### v0.34.0-alpha.4
 
 - Carry this fork's Markdown work forward on top of upstream v0.34.0-alpha.3: Obsidian `![[image]]` embeds, click-to-fullscreen preview with zoom and pan, opening and editing a drawio diagram from its SVG preview, quoting an image's Markdown from its context menu, and editors following changes on disk. The new copy is filled in for the eight official languages upstream still ships.

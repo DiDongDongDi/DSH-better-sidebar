@@ -31,6 +31,7 @@ import {
 import { api, htmlUrl, SidebarApiError } from './api.ts'
 import { hostHttpBase } from './desktop-env.ts'
 import { markdownPreviewSource } from './markdown-frontmatter.ts'
+import { markdownTaskMarkers } from './markdown-task.ts'
 import { createMarkdownPathImages } from './markdown-images.ts'
 import { rewriteObsidianImageEmbeds } from './markdown-obsidian.ts'
 import { rewriteLocalMarkdownLinks } from './markdown-navigation.ts'
@@ -180,6 +181,9 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
    * so the caret and the preview/edit mode survive.
    */
   const [viewEpoch, setViewEpoch] = useState(0)
+  /** Bumped when the CodeMirror view is (re)created, so the preview can enable
+   *  task checkboxes after the document they write back to exists. */
+  const [taskBind, setTaskBind] = useState(0)
   /** Live dirty flag for the disk-sync effect (it must not re-run on each keystroke). */
   const dirtyRef = useRef(false)
   dirtyRef.current = dirty
@@ -204,6 +208,14 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
    *  expected to differ because it holds the unsaved edit. `null` = not known:
    *  a restored draft based on an older revision, whose bytes are not kept. */
   const savedTextRef = useRef<string | null>(content ?? null)
+  /** The loaded document, read at save-resolution time. A preview save used
+   *  to drop the draft immediately, and the preview snapped back to this
+   *  (still-stale) prop until the host reloaded. Holding the just-saved text
+   *  as the draft across that gap needs the value from the render that is
+   *  current when the write settles, including a save captured by the
+   *  CodeMirror keymap. */
+  const contentRef = useRef(content)
+  contentRef.current = content
   /** The theme compartment of the current view (reconfigured on scheme flip). */
   const themeCompRef = useRef<CmThemeCompartment | null>(null)
   /** The search-phrases compartment of the current view (reconfigured on a
@@ -541,6 +553,12 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     })
     const view = new CodeMirrorView({ state, parent: host })
     viewRef.current = view
+    // The preview's layout effect may have already run, before this view
+    // existed, and found nothing to enable. A bump re-runs it now that the
+    // document it maps checkboxes onto is there. Not a dependency of this
+    // effect: the bump is a consequence of creating the view, not a reason
+    // to create another one.
+    setTaskBind(n => n + 1)
     const releaseDraft = registerDraftSource(
       scope.sessionId,
       path,
@@ -960,7 +978,11 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
         setDraft(live)
         setSaveState('idle')
       } else {
-        setDraft(null)
+        // Keep the preview on the bytes just written until `content` catches
+        // up. Clearing the draft here would paint the pre-save document for
+        // one reload — a checkbox click would appear to bounce back.
+        const loaded = contentRef.current
+        setDraft(loaded !== undefined && sameDocument(text, loaded) ? null : text)
         setDirty(false)
         setSaveState('saved')
         // Saved: nothing is unsaved any more, so the durable backup must not
@@ -999,6 +1021,29 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     if (view === null) return
     view.focus()
     openSearchPanel(view)
+  }
+
+  /**
+   * Flip one preview checkbox and write the file. The index is the position
+   * among `li.task-list-item` inputs, which {@link markdownTaskMarkers}
+   * reproduces. A save already in flight is ignored: the write captured the
+   * document before this click, and applying it now would show a tick the
+   * file does not have.
+   */
+  const togglePreviewTask = (index: number): void => {
+    const view = viewRef.current
+    if (view === null || savingRef.current) return
+    const current = view.state.doc.toString()
+    const marker = markdownTaskMarkers(current)[index]
+    if (marker === undefined) return
+    const currentChar = current.slice(marker.from, marker.to)
+    if (currentChar !== ' ' && currentChar !== 'x' && currentChar !== 'X') return
+    if ((currentChar !== ' ') !== marker.checked) return
+    view.dispatch({
+      changes: { from: marker.from, to: marker.to, insert: marker.checked ? ' ' : 'x' },
+    })
+    setDraft(view.state.doc.toString())
+    save()
   }
 
   /**
@@ -1081,6 +1126,32 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   // Original source (wiki embeds still intact), so a right-click quotes
   // `![[diagram.png]]` rather than the rewritten media URL.
   useImageMarkdownSource(mdRef, markdown && mode === 'preview' ? mdText : undefined)
+
+  // The host renderer hard-codes `disabled` on task checkboxes. Enable the
+  // ones whose checked-state lines up with the editor document, and stamp
+  // the source index the click handler reads. A mismatch (a rewrite that
+  // added or removed a task) leaves them disabled, so a click cannot write
+  // a different line. While a save is in flight they go back to disabled.
+  useLayoutEffect(() => {
+    if (!markdown || mode !== 'preview') return
+    const root = mdRef.current
+    const view = viewRef.current
+    if (root === null || view === null) return
+    const boxes = [...root.querySelectorAll<HTMLInputElement>('li.task-list-item input[type="checkbox"]')]
+    const markers = markdownTaskMarkers(view.state.doc.toString())
+    const aligned = saveState !== 'saving'
+      && boxes.length === markers.length
+      && boxes.every((box, i) => box.checked === markers[i]?.checked)
+    for (const [index, box] of boxes.entries()) {
+      if (aligned) {
+        box.disabled = false
+        box.dataset.dshTaskIndex = String(index)
+      } else {
+        box.disabled = true
+        delete box.dataset.dshTaskIndex
+      }
+    }
+  }, [markdown, mode, previewText, saveState, taskBind])
   /** md/mermaid block split for the preview (mermaid fences lift out). Split
    *  only in preview mode: edit-mode keystrokes must not re-scan the source. */
   const mdBlocks = useMemo(
@@ -1295,6 +1366,20 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
         <div
           className={css.editorMd}
           ref={previewRef}
+          onClickCapture={(event) => {
+            const target = event.target
+            if (!(target instanceof HTMLInputElement) || target.type !== 'checkbox') return
+            if (target.closest('li.task-list-item') === null) return
+            const index = Number(target.dataset.dshTaskIndex)
+            if (!Number.isInteger(index) || index < 0) return
+            // The input is controlled by the host renderer and has no change
+            // handler. preventDefault keeps the tick on the source of truth
+            // (the re-render after the file write) instead of a DOM toggle
+            // React will immediately undo.
+            event.preventDefault()
+            event.stopPropagation()
+            togglePreviewTask(index)
+          }}
           onMouseUp={handlePreviewMouseUp}
           onScroll={(event) => {
             const el = event.currentTarget
