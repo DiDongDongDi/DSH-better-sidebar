@@ -14,10 +14,9 @@
  *   record + `navigation.params` and kept live across navigations, so a
  *   component that retitles itself (`updateTab`) or rewrites its path (the
  *   editor's in-place file switch) keeps working;
- * - the explorer's expansion/reveal sets: EXPANSION lives in the per-session
- *   state the workbench already uses (one set per session, shared by every
- *   native tab of that session — a closed tab cannot drop it), while the
- *   transient "show in folder" reveal stays per tab;
+ * - the explorer's expansion/reveal sets live in the per-session state the
+ *   workbench already uses. Native records project both sets, so an explicit
+ *   file reveal reaches existing and newly mounted native files trees;
  * - the per-kind instance counter behind titles like "Terminal 2".
  *
  * Nothing here is a singleton: the registry is created once per client
@@ -39,9 +38,11 @@ import { t } from '../locales.ts'
 import { isUnread, toggleExpanded } from '../state.ts'
 import type { SidebarStore, SidebarTab, TabType } from '../state.ts'
 import css from '../sidebar.module.css'
+import { SIDECHAT_TAB_TYPE, createSidechatBindings, isSidechatOccurrence } from './sidechat-bindings.ts'
+import design from '../ui/design.module.css'
 
 /** The chip glyph's size: the tab strip's own icon scale. */
-const CHIP_ICON_SIZE = 14
+const CHIP_ICON_SIZE = 16
 
 /** The editor kind: a chip for a file row shows the file's own glyph. */
 const EDITOR_KIND = 'editor'
@@ -94,6 +95,8 @@ interface View {
    * session id may itself contain the separator.
    */
   seat: string
+  /** Stable host page identity; unlike tab1 it survives reload without reuse. */
+  contentId?: string
   scope: SessionScope
   /**
    * A PROJECTION of the session's expansion set (never an authoritative copy):
@@ -103,7 +106,7 @@ interface View {
    * each render would re-run the tree's load effect for nothing.
    */
   expanded: string[]
-  /** The transient "show in folder" highlight: per tab by design. */
+  /** The transient reveal highlight projected from its content session store. */
   revealed: string[]
   /** Bumped on every mutation; the components subscribe to it. */
   version: number
@@ -124,6 +127,9 @@ function viewKey(sessionId: string, id: string): string {
 
 /** The plugin-side record registry for native tabs. */
 export interface NativeTabRecords {
+  readonly sidechatBindings: ReturnType<typeof createSidechatBindings>
+  /** Read a live or durably bound occurrence, including an unmounted tab. */
+  tabAt(sessionId: string, id: string, kind: string, contentId: string): SidebarTab | undefined
   /**
    * The synthetic record for one seat's native tab, minted on first sight and
    * kept across navigations (a navigation refreshes the seed fields, never the
@@ -140,6 +146,7 @@ export interface NativeTabRecords {
     sessionId: string
     id: string
     kind: string
+    contentId?: string
     title: string
     params: NativeTabParams | undefined
     scope: SessionScope
@@ -201,7 +208,7 @@ export interface NativeTabRecords {
   nextInstance(kind: string): number
   /** A per-record version for `useSyncExternalStore`. */
   versionOf(sessionId: string, id: string): number
-  /** Subscribe to record changes (title/path/meta/expanded). */
+  /** Subscribe to record changes (title/path/meta/expanded/revealed). */
   subscribe(listener: () => void): () => void
 }
 
@@ -213,6 +220,17 @@ function samePaths(left: readonly string[], right: readonly string[]): boolean {
 /** Create the record registry for one client activation. */
 export function createNativeTabRecords(): NativeTabRecords {
   const views = new Map<string, View>()
+  const sidechatBindings = createSidechatBindings()
+  const persist = (view: View): void => {
+    const contentId = view.contentId
+    if (contentId === undefined || !isSidechatOccurrence(view.tab.type, contentId)) return
+    const meta = view.tab.meta as { threadId?: unknown } | undefined
+    if (typeof meta?.threadId === 'string' && meta.threadId !== '') {
+      sidechatBindings.set(view.seat, contentId, meta.threadId, view.tab.title)
+    } else {
+      sidechatBindings.delete(view.seat, contentId)
+    }
+  }
   const instances = new Map<string, number>()
   /**
    * Record key -> the navigation revision whose seed meta was last adopted.
@@ -230,6 +248,7 @@ export function createNativeTabRecords(): NativeTabRecords {
   const listeners = new Set<() => void>()
   const notify = (): void => { for (const listener of listeners) listener() }
   const put = (key: string, view: View): void => {
+    persist(view)
     views.set(key, { ...view, version: view.version + 1 })
     notify()
   }
@@ -238,8 +257,10 @@ export function createNativeTabRecords(): NativeTabRecords {
   /** The session's expansion set (absent session = nothing expanded yet). */
   const expandedOf = (sessionId: string): string[] =>
     store?.getSessionState(sessionId)?.expanded ?? []
+  const revealedOf = (sessionId: string): string[] =>
+    store?.getSessionState(sessionId)?.revealed ?? []
   /**
-   * Re-read every view's expansion projection from the session state. Views
+   * Re-read every view's expansion/reveal projection from the session state. Views
    * that changed get a version bump (which is what re-renders their bodies);
    * identical sets keep their array identity so the tree's `expanded` prop —
    * and therefore its load effect — stays stable.
@@ -251,14 +272,23 @@ export function createNativeTabRecords(): NativeTabRecords {
       // Per-session reads, not one whole-map copy per pass: this runs on EVERY
       // store notify and the map copy allocated (and invalidated downstream
       // memos) once per notification.
-      const next = store.getSessionState(entry.scope.sessionId)?.expanded ?? []
-      if (samePaths(entry.expanded, next)) continue
-      views.set(id, { ...entry, expanded: next, version: entry.version + 1 })
+      const state = store.getSessionState(entry.scope.sessionId)
+      const expanded = state?.expanded ?? []
+      const revealed = state?.revealed ?? []
+      if (samePaths(entry.expanded, expanded) && samePaths(entry.revealed, revealed)) continue
+      views.set(id, { ...entry, expanded, revealed, version: entry.version + 1 })
       changed = true
     }
     if (changed) notify()
   }
   return {
+    sidechatBindings,
+    tabAt(sessionId, id, kind, contentId) {
+      const live = views.get(viewKey(sessionId, id))
+      if (live !== undefined && (live.contentId === undefined || live.contentId === contentId)) return live.tab
+      const binding = isSidechatOccurrence(kind, contentId) ? sidechatBindings.get(sessionId, contentId) : undefined
+      return binding === undefined ? undefined : { id, type: SIDECHAT_TAB_TYPE, title: binding.title, meta: { threadId: binding.threadId } }
+    },
     attachStore(next) {
       if (store === next) return
       store = next
@@ -267,12 +297,23 @@ export function createNativeTabRecords(): NativeTabRecords {
       next.subscribe(syncExpanded)
       syncExpanded()
     },
-    ensure({ sessionId, id, kind, title, params, scope, revision, mint }) {
+    ensure({ sessionId, id, kind, contentId, title, params, scope, revision, mint }) {
       const key = viewKey(sessionId, id)
-      const existing = views.get(key)
+      const held = views.get(key)
+      const existing = held?.contentId === contentId ? held : undefined
       if (existing === undefined) {
-        const seeded = params?.title === undefined && params?.meta === undefined ? mint?.() : undefined
-        const meta = params?.meta ?? seeded?.meta
+        // A new open gets a NEW contentId. The same occurrence may remount
+        // with revision zero (reload) or its original autoCreate navigation
+        // (client entry replacement); neither may replace its bound thread.
+        const explicit = params?.meta as { threadId?: unknown } | undefined
+        const perOccurrence = isSidechatOccurrence(kind, contentId)
+        const binding = perOccurrence && contentId !== undefined && typeof explicit?.threadId !== 'string'
+          ? sidechatBindings.get(sessionId, contentId) : undefined
+        const restoring = perOccurrence && revision === 0 && params?.meta === undefined
+        const seeded = binding !== undefined || restoring
+          ? { title: binding?.title, meta: binding === undefined ? {} : { threadId: binding.threadId } }
+          : params?.title === undefined && params?.meta === undefined ? mint?.() : undefined
+        const meta = binding !== undefined ? seeded?.meta : params?.meta ?? seeded?.meta
         // A url seed lands on `path`: the browser tab reads its address from
         // there and persists navigations back to the same field, so a record
         // that dropped it opened with an empty address bar.
@@ -281,7 +322,7 @@ export function createNativeTabRecords(): NativeTabRecords {
           tab: {
             id,
             type: kind as TabType,
-            title: params?.title ?? seeded?.title ?? title,
+            title: binding?.title ?? params?.title ?? seeded?.title ?? title,
             ...(path === undefined ? {} : { path }),
             ...(params?.line === undefined ? {} : { line: params.line }),
             ...(params?.diff === undefined ? {} : { diff: params.diff }),
@@ -289,10 +330,12 @@ export function createNativeTabRecords(): NativeTabRecords {
           },
           scope,
           seat: sessionId,
+          ...(contentId === undefined ? {} : { contentId }),
           expanded: expandedOf(scope.sessionId),
-          revealed: [],
+          revealed: revealedOf(scope.sessionId),
           version: 0,
         }
+        persist(minted)
         views.set(key, minted)
         // The seed meta of THIS navigation is what the mint just adopted: a
         // re-delivery of the same navigation must not re-adopt it (it would
@@ -335,8 +378,9 @@ export function createNativeTabRecords(): NativeTabRecords {
       // The expansion set always mirrors the CURRENT session state (a record
       // reused for another session must not keep the previous one's set).
       const expanded = expandedOf(scope.sessionId)
-      if (existing.scope.sessionId !== scope.sessionId || !samePaths(existing.expanded, expanded)) {
-        views.set(key, { ...existing, scope, expanded, tab: { ...existing.tab, ...patch } })
+      const revealed = revealedOf(scope.sessionId)
+      if (existing.scope.sessionId !== scope.sessionId || !samePaths(existing.expanded, expanded) || !samePaths(existing.revealed, revealed)) {
+        views.set(key, { ...existing, scope, expanded, revealed, tab: { ...existing.tab, ...patch } })
         return views.get(key)!
       }
       if (existing.scope.cwd !== scope.cwd) {
@@ -345,6 +389,7 @@ export function createNativeTabRecords(): NativeTabRecords {
       }
       if (Object.keys(patch).length === 0) return existing
       const next: View = { ...existing, tab: { ...existing.tab, ...patch } }
+      persist(next)
       views.set(key, next)
       return next
     },
@@ -513,6 +558,7 @@ export function NativeTabBody(props: NativeBodyInjected & NativeBodyFrameworkPro
     sessionId: seatSessionId,
     id: nativeTab.id,
     kind: nativeTab.kind,
+    contentId: nativeTab.contentId,
     title: nativeTab.title,
     params,
     scope,
@@ -532,7 +578,7 @@ export function NativeTabBody(props: NativeBodyInjected & NativeBodyFrameworkPro
     // the fill, mirroring `data-dsh-better-sidebar`.
     return createElement(
       'div',
-      { className: css.nativeTabHost, 'data-dsh-native-tab-host': '' },
+      { className: [design.surface, css.nativeTabHost].join(' '), 'data-dsh-native-tab-host': '' },
       createElement(OrphanedTab, { ctx, store, scope, tab: view.tab, visible: nativeTab.visible }),
     )
   }
@@ -551,7 +597,7 @@ export function NativeTabBody(props: NativeBodyInjected & NativeBodyFrameworkPro
       { controller: props.diagnostics },
       createElement(
         'div',
-        { className: css.nativeTabHost, 'data-dsh-native-tab-host': '' },
+        { className: [design.surface, css.nativeTabHost].join(' '), 'data-dsh-native-tab-host': '' },
         createElement(descriptor.component, {
           ctx,
           store,

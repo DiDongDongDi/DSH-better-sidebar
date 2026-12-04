@@ -7,7 +7,7 @@
   <a href="https://github.com/omdsh-dev/DSH-better-sidebar/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/omdsh-dev/DSH-better-sidebar/actions/workflows/ci.yml/badge.svg" /></a>
   <a href="https://github.com/omdsh-dev/DSH-better-sidebar/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/omdsh-dev/DSH-better-sidebar" /></a>
   <a href="https://opensource.org/licenses/MIT"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
-  <a href="https://www.npmjs.com/package/@deepseek-ai/dsh?activeTab=versions"><img alt="支持的 DSH 版本：0.2.2-rc.2+" src="https://img.shields.io/badge/DSH-0.2.2--rc.2%2B-4d6bfe" /></a>
+  <a href="https://www.npmjs.com/package/@deepseek-ai/dsh?activeTab=versions"><img alt="支持的 DSH 版本：0.2.3-alpha.2+" src="https://img.shields.io/badge/DSH-0.2.3--alpha.2%2B-4d6bfe" /></a>
 </div>
 
 <div align="center">
@@ -24,13 +24,15 @@
 |---|---|
 | **🗂️ 文件管理**<br/>懒加载目录树、Git 变更着色、实时 watch 刷新、全局搜索、拖拽上传、多选批量操作、「打开方式」双源菜单。<br/><img alt="文件树（Git 着色）" src="./docs/screenshots/files-tree.png" /><br/><img alt="右键菜单：打开方式 + 打包下载" src="./docs/screenshots/files-menu-openwith.png" /> | **🌿 Git**<br/>Source Control（Merge / Staged / Changes 三组、带 Generate 的消息框、分支与同步底栏）+ 本轮 AI 改动视角合一，并在同一页签内给出**只读提交图**（泳道、分支与 tag 徽章、分支筛选、提交详情）。<br/><img alt="Git：变更与带 tag 的提交图" src="./docs/screenshots/changes-tree.png" /> |
 | **📝 可编辑编辑器与预览**<br/>可编辑的 CodeMirror（官方预览是只读）、Markdown + Mermaid + 浮动目录、HTML 沙箱预览、`.jsonl` 记录卡片、超大文件分页预览、传输无大小上限。<br/><img alt="Markdown + Mermaid 预览" src="https://github.com/user-attachments/assets/fe0e5182-55bb-45cc-b98b-a2877c2bdd38" /> | **🧩 任务管理**<br/>子代理拓扑实时预览（工作流图 / 树双模式）+ 后台任务清单：退出码、实时输出、强制终止。<br/><img alt="任务页：子代理拓扑" src="https://github.com/user-attachments/assets/dcd8ed2f-59fa-405b-937b-2d250f5034dd" /> |
-| **💬 侧边对话（beta）**<br/>Codex 风格侧边线程：继承主会话完整上下文独立运行、实时推送、排队可见可撤回、每个线程独立选模型、一键提升为顶层会话。<br/><img alt="侧边对话" src="https://github.com/user-attachments/assets/3a338c36-f5de-4000-95f3-4b1cd04f60fc" /> | **🖥️ 底部工作台**<br/>自绘底部面板与原生右侧栏同时展开：拖拽分栏、多终端页签、按会话持久化布局。<br/><img alt="双工作台" src="https://github.com/user-attachments/assets/dfdb875e-a1a8-4d4b-8340-353736b1708f" /> |
+| **💬 侧边对话**<br/>Codex 风格侧边线程：继承主会话完整上下文独立运行、实时推送、排队可见可撤回、每个线程独立选模型、一键提升为顶层会话。默认共用一个原生页签，可在设置中切换为每个对话独立页。<br/><img alt="侧边对话" src="https://github.com/user-attachments/assets/3a338c36-f5de-4000-95f3-4b1cd04f60fc" /> | **🖥️ 底部工作台**<br/>自绘底部面板与原生右侧栏同时展开：拖拽分栏、多终端页签、按会话持久化布局。<br/><img alt="双工作台" src="https://github.com/user-attachments/assets/dfdb875e-a1a8-4d4b-8340-353736b1708f" /> |
 
 **还有**：📂 `sidebar_open` 工具让模型主动打开侧边栏 · ⚡ 启动只拉 ~325KB 核心、重依赖按需加载 · 🌏 多语言跟随 DSH · 📱 窄屏自动切换全宽抽屉
 
+- **🔗 聊天中的 Markdown 文件路径**：每轮最后一条助手消息里，完整的绝对 `.md` / `.markdown` 内联代码路径可点击，并按当前会话的文件地址交给原生右侧栏打开；路径不存在时显示文件读取错误。
+
 ### 🌿 Git Graph（只读提交图）
 
-在 Git 面板顶部切到 **Git Graph**：本地分支、远程跟踪分支与 HEAD 的提交节点、分叉与合并连线。分支下拉框只筛选历史，**不会 checkout 或 fetch**；提交行是单行（泳道连线 + 引用徽章 + 标题），hover 看作者与短 hash，选中后在底部面板看完整提交信息与 diff。历史按页加载，分页期间 refs 变化会提示刷新；读取有上限（每页 200 条、偏移 10,000、分支 1,000），超限明确报错。图中提交支持 lightweight 与 annotated tag，提交行与详情通过中性 tag pill 标识，tag 变化会使旧分页失效。Tag 装饰按引用名保留前 5,000 条，并受 8 MiB 输出的完整行前缀限制；多余 tag 省略，不影响整张图加载。
+在 Git 面板顶部切到 **Git Graph**：本地分支、远程跟踪分支和 HEAD 的提交节点都在，分叉与合并用连线画出来。分支下拉框只筛历史，不会触发 checkout 或 fetch。每个提交占一行——泳道连线、引用徽章、标题；悬停看作者和短 hash，选中后底部面板给出完整提交信息和 diff。历史分页加载，翻页期间 refs 变动会提示刷新；读取有硬上限：每页 200 条、偏移 10,000、分支 1,000，超了明确报错。图上能显示 lightweight 与 annotated tag，提交行和详情用同一个中性 tag pill 标识，tag 一变旧分页就失效。tag 装饰按引用名保留前 5,000 条，同时受 8 MiB 输出的完整行前缀限制，多出来的 tag 省略掉，整张图照样加载。
 
 ### 🧭 dsh-context 诊断入口（可选）
 
@@ -42,16 +44,18 @@
 dsh plugin --profile web add dsh-better-sidebar@latest
 ```
 
-装完**硬刷新浏览器**（Cmd/Ctrl+Shift+R）即可。要求 DSH **0.2.2-rc.2+**。
+装完**硬刷新浏览器**（Cmd/Ctrl+Shift+R）即可。要求 DSH **0.2.3-alpha.2+**。
 
-> **兼容性警告：插件版本必须与宿主线匹配。** 截至 2026-11-12，DSH 的 npm `latest` 是 **0.2.2-rc.1**、`next` 是 **0.2.2-rc.2**。**v0.32.3 要求 DSH 0.2.2-rc.2+**；仍在 **0.2.2-rc.1** 的宿主必须固定 `dsh-better-sidebar@0.32.0`。仍停在 0.2.1 线（**0.2.1-rc.1 ~ rc.5**）的宿主必须固定 `dsh-better-sidebar@0.28.2`——v0.29.0 从未发布到 npm。DSH 0.2.1-alpha.5 用户固定 `dsh-better-sidebar@0.28.0-alpha.0`，**0.2.0-rc.2** 宿主固定 `dsh-better-sidebar@0.26.1`。0.x 的 caret 不跨 minor，因此一个构建无法同时服务两条宿主线。市场安装器按插件的 `latest` 安装、不按宿主版本选版本，旧宿主会收到版本拒绝错误——请升级宿主或显式固定版本。两个包的 `latest` 标签不是同一支持线。
+> **兼容性警告：插件版本必须与宿主线匹配。** 截至 2026-11-24，DSH 的 npm `latest` 与 `next` 都是 **0.2.2-rc.5**。**v0.34.0-alpha.3 要求 DSH 0.2.3-alpha.3+**（alpha 线），稳定线 **v0.33.0** 仍要求 DSH 0.2.2-rc.3+；仍在 **0.2.2-rc.2** 的宿主必须固定 `dsh-better-sidebar@0.32.1`，**0.2.2-rc.1** 的宿主固定 `dsh-better-sidebar@0.32.0`。仍停在 0.2.1 线（**0.2.1-rc.1 ~ rc.5**）的宿主必须固定 `dsh-better-sidebar@0.28.2`——v0.29.0 从未发布到 npm。DSH 0.2.1-alpha.5 用户固定 `dsh-better-sidebar@0.28.0-alpha.0`，**0.2.0-rc.2** 宿主固定 `dsh-better-sidebar@0.26.1`。0.x 的 caret 不跨 minor，因此一个构建无法同时服务两条宿主线。市场安装器按插件的 `latest` 安装、不按宿主版本选版本，旧宿主会收到版本拒绝错误——请升级宿主或显式固定版本。两个包的 `latest` 标签不是同一支持线。
 
 <details>
 <summary><b>按 DSH 版本选插件版本</b></summary>
 
 | 你的 DSH 版本 | 安装命令 |
 | --- | --- |
-| **0.2.2-rc.2+** | `dsh plugin --profile web add dsh-better-sidebar@0.32.3` |
+| **0.2.3-alpha.3+** | `dsh plugin --profile web add dsh-better-sidebar@0.34.0-alpha.3` |
+| **0.2.2-rc.3+** | `dsh plugin --profile web add dsh-better-sidebar@0.33.0` |
+| **0.2.2-rc.2** | `dsh plugin --profile web add dsh-better-sidebar@0.32.1` |
 | **0.2.2-rc.1** | `dsh plugin --profile web add dsh-better-sidebar@0.32.0` |
 | **0.2.1-rc.1 ~ 0.2.1-rc.5** | `dsh plugin --profile web add dsh-better-sidebar@0.28.2` |
 | **0.2.1-alpha.5** | `dsh plugin --profile web add dsh-better-sidebar@0.28.0-alpha.0` |
@@ -72,12 +76,12 @@ dsh plugin --profile web add dsh-better-sidebar@latest
 
 ```text
 帮我安装 dsh-better-sidebar 插件（DSH 侧边栏工作台），步骤：
-1. 先确认 DSH 为 0.2.2-rc.2 或更新版本，再执行 dsh plugin --profile web add dsh-better-sidebar@0.32.3
+1. 先确认 DSH 为 0.2.3-alpha.2（alpha 线）或更新版本，再执行 dsh plugin --profile web add dsh-better-sidebar@0.34.0-alpha.3
 2. 完成后提醒我硬刷新浏览器（Cmd/Ctrl+Shift+R）
 遇到报错先查 https://github.com/omdsh-dev/DSH-better-sidebar README 的常见问题表。
 ```
 
-**一键脚本**——克隆本仓库后执行 `bash scripts/install.sh 0.32.3`（macOS / Linux / Windows Git Bash；Windows 原生用 `./scripts/install.ps1 -Version 0.32.3`），自动完成安装 + bundle 注册。
+**一键脚本**——克隆本仓库后执行 `bash scripts/install.sh 0.34.0-alpha.3`（macOS / Linux / Windows Git Bash；Windows 原生用 `./scripts/install.ps1 -Version 0.34.0-alpha.3`），自动完成安装 + bundle 注册。
 
 **更新**：重跑一次安装命令即可，然后硬刷新浏览器。
 
@@ -95,37 +99,31 @@ dsh plugin --profile web add dsh-better-sidebar@latest
 | 页面出现**两个侧边栏** | 双挂载。删掉 `~/.dsh/profiles/web/cordis.patch.yml` 里旧的手动挂载行（`- insert: ... better-sidebar ...`）；聚合包以不同 id 挂载本包时会自动退让，无需处理。 |
 | 升级后设置页的值去哪了 | DSH 0.1.7 起偏好写在 profile 里本插件的挂载行上（默认 entry id `better-sidebar`），插件首次启动会把旧 `settings.yaml` 里的配置一次性回迁，不会覆盖新设的值。 |
 | 终端无法使用 | 终端由 **DSH 自身**提供（本插件不自带 PTY），请查 DSH 侧文档；底部终端显示「宿主未提供终端能力」= 这个部署没挂终端控制器。 |
-| 提示 `dsh: command not found` | 先安装 DSH；或用 `npx -y --package @deepseek-ai/dsh@0.2.2-rc.2 dsh plugin --profile web add dsh-better-sidebar@0.32.3`。 |
+| 提示 `dsh: command not found` | 先安装 DSH；或用 `npx -y --package @deepseek-ai/dsh@0.2.3-alpha.3 dsh plugin --profile web add dsh-better-sidebar@0.34.0-alpha.3`。 |
 
 </details>
 
 ## 🆕 最近更新
 
-**v0.32.3 — 点击图片全屏预览**
+**v0.34.0-alpha.4 — 合入上游 v0.34.0-alpha.3，并保留本 fork 的 Markdown 能力**
 
-- **Markdown 预览里的图片点一下就能全屏放大查看**：本地图片（含 `![[文件名.png]]` Obsidian 嵌入）在整屏遮罩中打开，支持滚轮/工具栏缩放、拖拽平移，以及 `Esc`、关闭按钮或点击空白处退出。宿主主对话的图片仍走宿主自带灯箱。
+- **Markdown 图片相关能力继续可用**：Obsidian `![[图片]]` 嵌入、点击全屏预览（缩放与平移）、从 SVG 预览打开并编辑 drawio、图片右键引用 Markdown，以及编辑器跟随磁盘变更。
 
-**v0.32.2 — Obsidian 图片嵌入**
+**v0.34.0-alpha.3 — 增强版「时间线」Tab，以及按会话路由供应商的提交信息修复**
 
-- **Markdown 预览能显示 `![[文件名.png]]`**：图片默认在当前项目的 `images` 目录。可在「设置 → 侧边卡片 → 文件预览 → Markdown」里改成别的相对路径或绝对路径。
+- **增强版时间线 Tab**：安装官方 `@deepseek-ai/dsh-timeline` 时在原位接管它的右侧栏页签体，保留官方全部数据源、`timeline_*` 工具、报告调度、`TaskDock` 进度条与 `/timeline` 命令，重构为「统一任务层级 + 时间脉络」：串行树 + 并行泳道、分段进度与真实活跃时长、报告与任务演进合并的逆序时间流，详情浮窗与导入导出换成侧边栏统一组件。设置里可随时关闭接管恢复官方界面，并可配置默认折叠等级。
+- **「生成提交信息」不再恒失败**：opencode-go 这类按会话路由的供应商要求会话头，之前这条辅助调用没带会话 id，必现 `400 MissingSessionID`；现在透传会话 id，失败时也会带上供应商原文。
+- 时间线接管覆盖八种官方语言词典。
 
-**v0.32.1 — 适配 DSH 0.2.2-rc.2**
+**v0.34.0-alpha.2 — 适配 DSH 0.2.3-alpha.3，侧边对话可选官方引擎**
 
-- **右键菜单与「打开方式」子菜单跟随宿主的新定位**：DSH 0.2.2-rc.2 把菜单改成 CSS 锚点定位、子菜单改为独立浮层，插件不再自己改写子菜单几何，交给宿主按可用空间放置。
-- **团队任务板写入改走内置 Agent Team 服务**：原实验包升级为 base composition 里的 `@deepseek-ai/dsh-agent-team`，Team 模式按会话开启。
-- **插件页新增图文详情**：右侧栏总览图 +「每个会话独立」示意图，并用编号说明各项功能。
-- **DSH 0.2.2-rc.1 宿主继续使用插件 v0.32.0**；0.2.2-rc.2+ 请使用本版本。
+- **适配 DSH 0.2.3-alpha.3（alpha 线）**：DSH peer 与安装下限同批抬到 `0.2.3-alpha.3`，Cordis 依赖线同步到 `4.2.0-alpha.2`；仍在 0.2.3-alpha.2 的宿主请继续用 v0.34.0-alpha.1。
+- **侧边对话可以换引擎**：默认仍是插件内的子会话（点击时刻快照）；装了官方「侧边对话」插件后可以切换为官方实现——在最后完成回合分叉，消息区与输入区由宿主绘制，划选/线索/改写会把内容预填进宿主输入框。
+- **与官方插件共存**：侧边对话页改用带包前缀的页签类型，两个插件同时安装不再互相顶掉；官方 `/side` 打开页签的对话区由本插件接管。
 
-**v0.32.0 — 开始页接管与卡片打磨**
+**v0.34.0-alpha.1 — 侧边对话关闭标签页后无法继续对话的修复**
 
-- **右侧栏开始页改由插件接管**：宽屏两列、行数可配置（默认 6），常驻「更多」卡片与调整顺序，支持居中/靠上，以及默认开启的接管开关（关闭恢复宿主页面）。
-- **宿主的开始页能力保留**：终端卡片保留原生 Shell 菜单，「更多」恢复「浏览更多插件」「创建你的插件」；本插件 tab 与「侧边栏内容」卡片共用同一个功能开关。
-- **卡片副标题固定一行**并以省略号截断，「更多」菜单图标与文字垂直居中。
-- **自 v0.30.1 起还包含**：Markdown `data:`/`file://` 图片、桌面壳 HTML 预览内联、内置音视频预览、侧边对话大修、数据安全修复、线性时间 diff 高亮等。
-
-**v0.31.1 — Markdown 的 `file://` 图片地址**
-
-- **`file:///...` 图片现在能显示**：Markdown 语法和原始 HTML 的 `file:` 地址会先还原成绝对本地路径，再走与相对图片相同的会话媒体路由；支持 Windows 盘符、`localhost`、UNC 与百分号编码。
+- **侧边对话「发不出去」修好了**：关闭侧边对话标签页后，线程会话会被归档，而宿主会拒绝归档会话的每一次唤醒——消息看着发出去了，却永远没有回答。现在关闭标签页只释放运行时、不再归档，重开面板即恢复原对话；已经处于归档状态的旧线程在绑定或发送前会自动解除归档，无需重建；万一仍被宿主拒绝，转写会显示一行说明而不是毫无反馈。
 
 ## 🔌 插件生态
 
@@ -142,7 +140,7 @@ export function apply(ctx: Context) {
 ```
 
 <details>
-<summary><b>生态插件目录（28 个 Tab 插件 · 4 个预览插件 · 4 个增强工具）</b></summary>
+<summary><b>生态插件目录（28 个 Tab 插件 · 4 个预览插件 · 5 个增强工具）</b></summary>
 
 ### 📑 Tab 插件（注册侧边栏页面）
 
@@ -164,7 +162,7 @@ export function apply(ctx: Context) {
 | [mlosun/dsh-docs-panel](https://github.com/mlosun/dsh-docs-panel) | <img alt="stars" src="https://img.shields.io/github/stars/mlosun/dsh-docs-panel?style=flat&color=4d6bfe" /> | 全局文档面板：随身 Markdown 笔记，任何工作区随时可读 |
 | [tylina/dsh-tylina](https://github.com/tylina/dsh-tylina) | <img alt="stars" src="https://img.shields.io/github/stars/tylina/dsh-tylina?style=flat&color=4d6bfe" /> | Typst 文档编辑工具：WYSIWYG 编辑排版论文、报告、试卷、简历、图表、海报、乐谱和 PPTX 导出的 Slides |
 | [lnyuqian/dsh-skill-sidebar](https://github.com/lnyuqian/dsh-skill-sidebar) | <img alt="stars" src="https://img.shields.io/github/stars/lnyuqian/dsh-skill-sidebar?style=flat&color=4d6bfe" /> | 技能面板：扫描本机技能目录，4-6 字功能短语 + 一键复制调用 + 置顶 |
-| [g-yixuan/dsh-sidenote](https://github.com/g-yixuan/dsh-sidenote) | <img alt="stars" src="https://img.shields.io/github/stars/g-yixuan/dsh-sidenote?style=flat&color=4d6bfe" /> | Codex 风格侧边对话 + 划选引用注释（轻量消费插件） |
+| [g-yixuan/dsh-sidenote](https://github.com/g-yixuan/dsh-sidenote) | <img alt="stars" src="https://img.shields.io/github/stars/g-yixuan/dsh-sidenote?style=flat&color=4d6bfe" /> | 侧边聊、划选批注，把文档摘录和有用的问答带回主对话 |
 | [OMSociety/dsh-ssh-tunnel](https://github.com/OMSociety/dsh-ssh-tunnel) | <img alt="stars" src="https://img.shields.io/github/stars/OMSociety/dsh-ssh-tunnel?style=flat&color=4d6bfe" /> | 多主机 SSH 隧道 + SSH 管理器页 |
 | [OMSociety/dsh-git-forge](https://github.com/OMSociety/dsh-git-forge) | <img alt="stars" src="https://img.shields.io/github/stars/OMSociety/dsh-git-forge?style=flat&color=4d6bfe" /> | GitHub / Gitea 账号、项目授权与推送策略 |
 | [YesSanSan/dsh-conversation-outline](https://github.com/YesSanSan/dsh-conversation-outline) | <img alt="stars" src="https://img.shields.io/github/stars/YesSanSan/dsh-conversation-outline?style=flat&color=4d6bfe" /> | 对话大纲页：按轮次结构化展示、一键跳转、LLM 一句话标题 |
@@ -194,6 +192,7 @@ export function apply(ctx: Context) {
 | [dong-victor/dsh-better-sidebar-terminal-plus](https://github.com/dong-victor/dsh-better-sidebar-terminal-plus) | <img alt="stars" src="https://img.shields.io/github/stars/dong-victor/dsh-better-sidebar-terminal-plus?style=flat&color=4d6bfe" /> | 终端增强：内嵌 Nerd Font 图标字体、修复 xterm 图标渲染、稳定终端 cwd |
 | [Max-Null/dsh-sidebar-preview-select](https://github.com/Max-Null/dsh-sidebar-preview-select) | <img alt="stars" src="https://img.shields.io/github/stars/Max-Null/dsh-sidebar-preview-select?style=flat&color=4d6bfe" /> | 预览划选增强：侧边栏预览里划选文本 → 浮动「发送到会话」 |
 | [Hoemr/dsh-quicklook](https://github.com/Hoemr/dsh-quicklook) | <img alt="stars" src="https://img.shields.io/github/stars/Hoemr/dsh-quicklook?style=flat&color=4d6bfe" /> | QuickLook 式空格预览：活动文件标签页按 Space 全尺寸查看图片 / PDF / 文本 |
+| [ionaryu/dsh-copy-document](https://github.com/ionaryu/dsh-copy-document) | <img alt="stars" src="https://img.shields.io/github/stars/ionaryu/dsh-copy-document?style=flat&color=4d6bfe" /> | 整篇复制：在「保存」右侧加一个按钮，把整个文件（超过 5 MB 自动分页）一次性复制到剪贴板，而不是只复制当前可见部分 |
 
 </details>
 
@@ -249,7 +248,7 @@ Windows / Linux / macOS 三平台适配（macOS 日常验证，其余经单元�
 推荐添加 QQ 群（577011007）
 
 <div align="center">
-  <img width="220" alt="微信群二维码" src="https://github.com/user-attachments/assets/c4266ec9-3db2-406e-b7e1-384be09e3654" />
+  <img width="220" alt="微信群二维码" src="https://github.com/user-attachments/assets/62b8f6e7-c00a-4ae2-853b-ab332a459e9c" />
   <img width="220" alt="QQ群二维码" src="https://github.com/user-attachments/assets/9be34629-26ef-4537-aad4-1393c147f81c" />
 </div>
 

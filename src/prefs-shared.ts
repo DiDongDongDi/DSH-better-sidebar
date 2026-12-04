@@ -66,10 +66,15 @@ export interface SidebarPrefs {
   /**
    * Whether the editor tab runs in merged mode: a path input replaces the
    * plain header and a toggleable file-tree panel (with a global name
-   * search) docks at the tab's right edge. On by default; also makes brand
-   * new sessions seed an empty editor tab (tree panel open) instead of the
-   * explorer tab. The switch lives under the editor card's gear in the
-   * Side card settings; off restores the pre-merge editor exactly.
+   * search) docks at the tab's right edge. Off by default; on makes a tree
+   * click switch the open file in place (same tab id and meta) instead of
+   * opening another window. The switch lives under the editor card's gear in
+   * the Side card settings.
+   *
+   * This no longer seeds anything: since the plugin's own right panel was
+   * retired (the host owns the right column and its tab list), a brand-new
+   * session starts with no tab at all, and the host's start page — which this
+   * plugin takes over — is what the first open lands on. See `guideTakeover`.
    */
   editorExplorer: boolean
   /**
@@ -123,6 +128,30 @@ export interface SidebarPrefs {
    * restore for the current file.
    */
   htmlViewerDefaultUnsafe: boolean
+  /**
+   * Clue source enable switches, keyed by source id (`'builtin.files'`,
+   * `'my-plugin:docs'`). An ABSENT key means ENABLED — only an explicit
+   * `false` turns a source off (its browse and @ entries hide, it is not
+   * auto-listed/searched, and S5 stops auto-injecting it). Already stored
+   * references stay readable: a disabled source is a presentation switch, not
+   * an access or deletion operation. Re-enabling restores the previous pins
+   * and bindings.
+   */
+  clueSourcesEnabled: Record<string, boolean>
+  /**
+   * Per-source @-mention switches, keyed by source id. An ABSENT key means
+   * enabled. This only controls the composer's @ candidate list; it never
+   * hides a Tab or refuses an explicit read. When a source is disabled the
+   * effective mention state is off regardless of this map, whose stored value
+   * is preserved for when the source is re-enabled.
+   */
+  clueSourcesMentionEnabled: Record<string, boolean>
+  /**
+   * The global @ switch for the local clue-pack library. ON by default (an
+   * absent value means true); it controls only the composer candidates, not
+   * pack browsing or explicit references.
+   */
+  cluePacksMentionEnabled: boolean
   /**
    * Per-tab enable switches, keyed by tab descriptor id (`'explorer'`,
    * `'my-plugin:db'`). An ABSENT key means enabled — only an explicit
@@ -198,6 +227,53 @@ export interface SidebarPrefs {
 /** The side-chat tab descriptor id; also the key of its settings blob. */
 export const SIDECHAT_PREFS_ID = 'sidechat'
 
+/** The plugin-owned setting key holding the native page mode. */
+export const SIDECHAT_TABS_SETTING = 'tabs'
+
+/** Whether side chats share one native page or each thread gets its own. */
+export type SidechatTabsMode = 'single' | 'multiple'
+
+/** Pages every document that never chose a mode gets: today's shared page. */
+export const SIDECHAT_TABS_DEFAULT: SidechatTabsMode = 'single'
+
+/**
+ * Validate one stored page-mode value. Anything that is not a known mode (an
+ * absent value, a hand-edited document) falls back to the shared page, so a
+ * bad preference can never make a plain + -> Side Chat open vanish.
+ * @param value - the raw stored value.
+ * @returns a known side-chat page mode.
+ */
+export function parseSidechatTabsMode(value: unknown): SidechatTabsMode {
+  return value === 'multiple' ? 'multiple' : SIDECHAT_TABS_DEFAULT
+}
+
+/** The plugin-owned setting key holding which engine backs a side conversation. */
+export const SIDECHAT_ENGINE_SETTING = 'engine'
+
+/**
+ * How a side conversation is backed:
+ * - `subagent` — the plugin's own continuable subagent thread, seeded with the
+ *   parent's log at the moment of the click (the historic behavior);
+ * - `official` — the host's own fork-at-the-latest-completed-turn flow, opened
+ *   in the official Side chat tab. Only offered while the official
+ *   `@deepseek-ai/dsh-client-ui-sidechat` plugin is installed.
+ */
+export type SidechatEngine = 'subagent' | 'official'
+
+/** The engine every document that never chose one gets. */
+export const SIDECHAT_ENGINE_DEFAULT: SidechatEngine = 'subagent'
+
+/**
+ * Normalize a stored engine preference. Anything that is not the official
+ * mode (an absent value, a hand-edited document, an older release's blob)
+ * falls back to the plugin's own subagent threads.
+ * @param value - the raw stored value.
+ * @returns a known side-chat engine.
+ */
+export function parseSidechatEngine(value: unknown): SidechatEngine {
+  return value === 'official' ? 'official' : SIDECHAT_ENGINE_DEFAULT
+}
+
 /** The plugin-owned setting key holding the composer's submit gesture. */
 export const SIDECHAT_SUBMIT_KEY_SETTING = 'submitKey'
 
@@ -216,6 +292,52 @@ export const SIDECHAT_SUBMIT_KEY_DEFAULT: SidechatSubmitKey = 'enter'
  */
 export function parseSidechatSubmitKey(value: unknown): SidechatSubmitKey {
   return value === 'mod-enter' ? 'mod-enter' : SIDECHAT_SUBMIT_KEY_DEFAULT
+}
+
+/** The clue tab descriptor id; also the key of its settings blob. */
+export const CLUE_PREFS_ID = 'clues'
+
+/** The plugin-owned setting key holding the default window presentation. */
+export const CLUE_WINDOW_SURFACE_SETTING = 'windowSurface'
+
+/** Where clue content windows open by default. */
+export type ClueWindowSurface = 'sidebar' | 'floating'
+
+/** Default clue window presentation (docked in the right sidebar when available). */
+export const CLUE_WINDOW_SURFACE_DEFAULT: ClueWindowSurface = 'sidebar'
+
+/** Normalize a stored clue window surface preference. */
+export function parseClueWindowSurface(value: unknown): ClueWindowSurface {
+  return value === 'floating' ? 'floating' : CLUE_WINDOW_SURFACE_DEFAULT
+}
+
+// ── Timeline official-tab takeover preferences ──────────────────────────────
+
+/** The Timeline feature's plugin-owned settings key under `pluginSettings`. */
+export const TIMELINE_PREFS_ID = 'timeline'
+
+/** Whether Better Sidebar covers the official Timeline tab body. */
+export const TIMELINE_TAKEOVER_SETTING = 'takeover'
+export const TIMELINE_TAKEOVER_DEFAULT = true
+
+/** Auto-fold aggressiveness for completed Timeline tasks (`stage` = highest). */
+export const TIMELINE_FOLD_LEVEL_SETTING = 'foldLevel'
+export type TimelineFoldLevel = 'stage' | 'leaf' | 'none'
+export const TIMELINE_FOLD_LEVEL_DEFAULT: TimelineFoldLevel = 'stage'
+
+/** Legacy boolean key kept for backward-compatible pref reads. */
+export const TIMELINE_AUTO_FOLD_DONE_SETTING = 'autoFoldDone'
+
+/** Normalize a stored Timeline takeover flag (absent or non-false = enabled). */
+export function parseTimelineTakeover(value: unknown): boolean {
+  return value !== false
+}
+
+/** Normalize a stored Timeline fold level (defaults to highest-level `'stage'`). */
+export function parseTimelineFoldLevel(value: unknown, legacyAutoFoldDone?: unknown): TimelineFoldLevel {
+  if (value === 'stage' || value === 'leaf' || value === 'none') return value
+  if (legacyAutoFoldDone === false) return 'none'
+  return TIMELINE_FOLD_LEVEL_DEFAULT
 }
 
 /** The stock exclude list (VS Code ships a similar files.exclude default). */
@@ -267,6 +389,9 @@ export const SIDEBAR_PREFS_DEFAULTS: SidebarPrefs = {
   markdownImageDir: MARKDOWN_IMAGE_DIR_DEFAULT,
   htmlViewerNoSandbox: false,
   htmlViewerDefaultUnsafe: false,
+  clueSourcesEnabled: {},
+  clueSourcesMentionEnabled: {},
+  cluePacksMentionEnabled: true,
   tabsEnabled: {},
   viewersEnabled: {},
   pluginSettings: {},
@@ -278,4 +403,26 @@ export const SIDEBAR_PREFS_DEFAULTS: SidebarPrefs = {
   guideHidden: {},
   guideAlign: 'center',
   guideTakeover: true,
+}
+
+// ── Clue preference semantics (absent = ON) ────────────────────────────────
+//
+// The three clue switches live in the shared prefs object but are read from
+// BOTH halves (host-side S5/S8 and the client's clue face), so their "missing
+// entry means ON" rule is stated once here instead of being re-derived at each
+// call site.
+
+/** Whether one clue source is enabled (an absent entry means ON). */
+export function isClueSourceEnabled(prefs: SidebarPrefs, sourceId: string): boolean {
+  return prefs.clueSourcesEnabled[sourceId] !== false
+}
+
+/** Whether one clue source contributes @ candidates (absent = ON). */
+export function isClueSourceMentionEnabled(prefs: SidebarPrefs, sourceId: string): boolean {
+  return prefs.clueSourcesMentionEnabled[sourceId] !== false
+}
+
+/** Whether the local pack library contributes @ candidates (absent = ON). */
+export function isCluePacksMentionEnabled(prefs: SidebarPrefs): boolean {
+  return prefs.cluePacksMentionEnabled !== false
 }

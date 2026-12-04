@@ -20,6 +20,7 @@ import { act } from 'react-dom/test-utils'
 import { renderRoot, setupReactAct } from './test-utils.ts'
 import { SideChatView } from '../src/client/SideChatView.tsx'
 import { bindSidechatSurfaces, disposeSidechatSurfaces, type SidechatSurface } from '../src/client/sidechat-surface.ts'
+import { api } from '../src/client/api.ts'
 import { attachLocale } from '../src/client/locales.ts'
 import type { Context, SidebarSessionList } from '../src/context-types.ts'
 import type { SidebarTab } from '../src/client/state.ts'
@@ -151,6 +152,7 @@ function makeCtx(
 interface ArchiveHost {
   archivedIds: string[]
   archiveSession: ReturnType<typeof vi.fn>
+  unarchiveSession: ReturnType<typeof vi.fn>
   betterSidebar: { updateTab: ReturnType<typeof vi.fn>; openTab: ReturnType<typeof vi.fn> }
 }
 
@@ -158,6 +160,7 @@ function makeArchiveHost(archivedIds: string[] = []): ArchiveHost {
   return {
     archivedIds,
     archiveSession: vi.fn(async () => {}),
+    unarchiveSession: vi.fn(async () => {}),
     betterSidebar: { updateTab: vi.fn(), openTab: vi.fn() },
   }
 }
@@ -171,7 +174,7 @@ function makeArchiveCtx(store: ReturnType<typeof makeStore>, host: ArchiveHost):
       if (key === 'workspaces') {
         return { list: { getSnapshot: () => ({ archivedSessionIds: host.archivedIds }), subscribe: vi.fn(() => () => {}) } }
       }
-      if (key === 'uiWorkspace') return { archiveSession: host.archiveSession }
+      if (key === 'uiWorkspace') return { archiveSession: host.archiveSession, unarchiveSession: host.unarchiveSession }
       return undefined
     },
   } as unknown as Context
@@ -369,9 +372,9 @@ afterEach(() => {
 })
 
 /** The bound-thread view props (tab meta pins threadId 't1'). */
-function viewProps(ctx: Context) {
+function viewProps(ctx: Context, multipleTabs = false) {
   const tab: SidebarTab = { id: 'tab1', type: 'sidechat', title: '线程一', meta: { threadId: 't1' } }
-  return { ctx, scope: { sessionId: 'root', cwd: '/p' }, tab, visible: true }
+  return { ctx, scope: { sessionId: 'root', cwd: '/p' }, tab, visible: true, multipleTabs }
 }
 
 /** The sessions-list snapshot with one idle side thread bound to 'root'. */
@@ -516,7 +519,7 @@ describe('SideChatView archive', () => {
     unmount()
   })
 
-  it('archives a recoverable bound session with stopActivity and rebinds to the newest remaining thread', async () => {
+  it('archives a recoverable binding without stealing another tab’s remaining thread', async () => {
     const host = makeArchiveHost()
     const store = makeStore({
       byId: {
@@ -537,7 +540,7 @@ describe('SideChatView archive', () => {
         },
       },
     })
-    const props = viewProps(makeArchiveCtx(store, host))
+    const props = viewProps(makeArchiveCtx(store, host), true)
     const { container, unmount } = renderRoot(createElement(SideChatView, props))
     await act(async () => {})  // flush the initial transcript pull
 
@@ -546,9 +549,44 @@ describe('SideChatView archive', () => {
     // The host's own archive capability, once, with a running agent settled.
     expect(host.archiveSession).toHaveBeenCalledTimes(1)
     expect(host.archiveSession).toHaveBeenCalledWith('t1', { stopActivity: true })
-    // The tab moves to the newest remaining thread.
+    // t2 may already be open in its own tab; archiving t1 must not bind it here.
     expect(host.betterSidebar.updateTab).toHaveBeenCalledTimes(1)
-    expect(host.betterSidebar.updateTab).toHaveBeenCalledWith('tab1', { meta: { threadId: 't2' } })
+    expect(host.betterSidebar.updateTab).toHaveBeenCalledWith('tab1', { meta: {}, title: '新对话' }, 'root')
+    unmount()
+  })
+
+  it('archives a recoverable bound session with stopActivity and rebinds the shared page to the newest remaining thread', async () => {
+    const host = makeArchiveHost()
+    const store = makeStore({
+      byId: {
+        root: { id: 'root', displayTitle: '主会话', running: false },
+        t1: { id: 't1', displayTitle: '线程一', running: false },
+        t2: { id: 't2', displayTitle: 'Side: 线程二', origin: 'subagent', parentId: 'root', running: false },
+      },
+      projectionsBySession: {
+        root: {
+          values: {
+            subagentCatalog: [
+              { id: 't2', createdAt: 2_000, mode: 'continuable', label: 'Side: 线程二' },
+            ],
+          },
+          state: 'ready',
+          error: null,
+        },
+      },
+    })
+    const props = viewProps(makeArchiveCtx(store, host))
+    const { container, unmount } = renderRoot(createElement(SideChatView, props))
+    await act(async () => {})  // flush the initial transcript pull
+
+    await clickArchive(archiveButton(container))
+
+    expect(host.archiveSession).toHaveBeenCalledTimes(1)
+    expect(host.archiveSession).toHaveBeenCalledWith('t1', { stopActivity: true })
+    // The shared page moves to the newest remaining thread, without the
+    // independent mode's title reset.
+    expect(host.betterSidebar.updateTab).toHaveBeenCalledTimes(1)
+    expect(host.betterSidebar.updateTab).toHaveBeenCalledWith('tab1', { meta: { threadId: 't2' } }, 'root')
     unmount()
   })
 
@@ -569,7 +607,7 @@ describe('SideChatView archive', () => {
 
   it('unbinds the tab to the empty state once no thread is left to switch to', async () => {
     const host = makeArchiveHost()
-    const props = viewProps(makeArchiveCtx(recoverableStore(), host))
+    const props = viewProps(makeArchiveCtx(recoverableStore(), host), true)
     const { container, unmount } = renderRoot(createElement(SideChatView, props))
     await act(async () => {})  // flush the initial transcript pull
 
@@ -579,8 +617,170 @@ describe('SideChatView archive', () => {
     // `{}` rather than a dangling threadId: the panel unbinds instead of
     // staying bound to the session the host just archived.
     expect(host.betterSidebar.updateTab).toHaveBeenCalledTimes(1)
-    expect(host.betterSidebar.updateTab).toHaveBeenCalledWith('tab1', { meta: {} })
+    expect(host.betterSidebar.updateTab).toHaveBeenCalledWith('tab1', { meta: {}, title: '新对话' }, 'root')
     unmount()
+  })
+})
+
+describe('SideChatView archived threads (#1265)', () => {
+  it('unarchives the bound thread instead of leaving every turn silently blocked', async () => {
+    const host = makeArchiveHost(['t1'])
+    const props = viewProps(makeArchiveCtx(threadStore(), host))
+    const { unmount } = renderRoot(createElement(SideChatView, props))
+    await act(async () => {})
+    expect(host.unarchiveSession).toHaveBeenCalledWith('t1')
+    // Restoring the thread must not drop the tab's binding.
+    expect(host.betterSidebar.updateTab).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it('restores a remembered archived thread through the unarchive face instead of opening a dead end', async () => {
+    const host = makeArchiveHost()
+    // The previous case's mount remembered root → t1 (the same map real use
+    // writes); archive it, then open an UNBOUND shared page in that session.
+    const bound = viewProps(makeArchiveCtx(threadStore(), host))
+    const first = renderRoot(createElement(SideChatView, bound))
+    await act(async () => {})
+    first.unmount()
+
+    host.archivedIds.push('t1')
+    const unbound = { ...viewProps(makeArchiveCtx(threadStore(), host)), tab: { id: 'tab1', type: 'sidechat', title: '新对话', meta: {} } as SidebarTab }
+    const { unmount } = renderRoot(createElement(SideChatView, unbound))
+    await act(async () => {})
+    expect(host.betterSidebar.updateTab, 'the old conversation comes back').toHaveBeenCalledWith('tab1', { meta: { threadId: 't1' } }, 'root')
+    unmount()
+  })
+
+  it('does not reattach a remembered archived thread when the host cannot unarchive', async () => {
+    // A context without the uiWorkspace unarchive face: the old dead end.
+    const ctxWithoutRestore = (store: ReturnType<typeof makeStore>, host: ArchiveHost): Context => ({
+      sessions: { list: store },
+      get: (key: string) => {
+        if (key === 'betterSidebar') return host.betterSidebar
+        if (key === 'workspaces') return { list: { getSnapshot: () => ({ archivedSessionIds: host.archivedIds }), subscribe: vi.fn(() => () => {}) } }
+        return undefined
+      },
+    } as unknown as Context)
+    const host = makeArchiveHost()
+    const bound = viewProps(ctxWithoutRestore(threadStore(), host))
+    const first = renderRoot(createElement(SideChatView, bound))
+    await act(async () => {})
+    first.unmount()
+
+    host.archivedIds.push('t1')
+    const unbound = { ...viewProps(ctxWithoutRestore(threadStore(), host)), tab: { id: 'tab1', type: 'sidechat', title: '新对话', meta: {} } as SidebarTab }
+    const { unmount } = renderRoot(createElement(SideChatView, unbound))
+    await act(async () => {})
+    expect(host.betterSidebar.updateTab).not.toHaveBeenCalledWith('tab1', { meta: { threadId: 't1' } }, 'root')
+    unmount()
+  })
+
+  it('unarchives before the first prompt when the thread was archived mid-session', async () => {
+    const host = makeArchiveHost()
+    const props = viewProps(makeArchiveCtx(threadStore(), host))
+    const { container, unmount } = renderRoot(createElement(SideChatView, props))
+    await act(async () => {})
+    // Archive it after the panel is already bound (the tab-close path used to
+    // do this behind the open page); archivedSessionIdsOf reads this array
+    // live, so the send path sees it without a re-render.
+    host.archivedIds.push('t1')
+    act(() => { typeComposer(container, '继续问') })
+    const send = container.querySelector<HTMLButtonElement>('button[aria-label="发送"]')
+    if (send === null) throw new Error('the send button is missing')
+    await act(async () => { send.click() })
+    await act(async () => { await Promise.resolve() })
+    expect(host.unarchiveSession).toHaveBeenCalledWith('t1')
+    expect(promptCalls).toHaveLength(1)
+    unmount()
+  })
+})
+
+describe('SideChatView independent creation', () => {
+  it('autoCreate starts a new thread even when the session already has one', async () => {
+    const host = makeArchiveHost()
+    const props = viewProps(makeArchiveCtx(threadStore(), host), true)
+    props.tab = { ...props.tab, meta: { autoCreate: true } }
+    const { unmount } = renderRoot(createElement(SideChatView, props))
+    await act(async () => {})
+    expect(startCalls).toBe(1)
+    expect(host.betterSidebar.updateTab).toHaveBeenCalledWith('tab1', { meta: { threadId: 'session-new' } }, 'root')
+    expect(host.betterSidebar.updateTab).not.toHaveBeenCalledWith('tab1', { meta: { threadId: 't1' } }, 'root')
+    unmount()
+  })
+
+  it('the input-bar plus opens a new bound tab instead of rebinding its current tab', async () => {
+    const host = makeArchiveHost()
+    const { container, unmount } = renderRoot(createElement(SideChatView, viewProps(makeArchiveCtx(threadStore(), host), true)))
+    await act(async () => {})
+    const plus = container.querySelector<HTMLButtonElement>('button[aria-label="新建对话"]')!
+    await act(async () => { plus.click() })
+    expect(startCalls).toBe(1)
+    expect(host.betterSidebar.openTab).toHaveBeenCalledWith({ type: 'sidechat', meta: { threadId: 'session-new' } }, expect.objectContaining({ sessionId: 'root' }))
+    expect(host.betterSidebar.updateTab).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it('two sessions with the same native tab1 can both create while requests are pending', async () => {
+    const resolve: Array<(value: { childId: string }) => void> = []
+    const start = vi.spyOn(api, 'sidechatStart').mockImplementation(() => new Promise(done => { resolve.push(done) }))
+    const host = makeArchiveHost()
+    const props = viewProps(makeArchiveCtx(threadStore(), host), true)
+    props.tab = { ...props.tab, meta: { autoCreate: true } }
+    const a = renderRoot(createElement(SideChatView, props))
+    const b = renderRoot(createElement(SideChatView, { ...props, scope: { sessionId: 'other' } }))
+    expect(start).toHaveBeenCalledTimes(2)
+    await act(async () => { resolve[0]!({ childId: 'a' }); resolve[1]!({ childId: 'b' }) })
+    expect(host.betterSidebar.updateTab).toHaveBeenCalledWith('tab1', { meta: { threadId: 'a' } }, 'root')
+    expect(host.betterSidebar.updateTab).toHaveBeenCalledWith('tab1', { meta: { threadId: 'b' } }, 'other')
+    a.unmount(); b.unmount(); start.mockRestore()
+  })
+
+  it.each([false, true])('a floating seat binds locally in multiple mode %s even when not a native tab', async multipleTabs => {
+    const host = makeArchiveHost()
+    Object.assign(host.betterSidebar, { hasTab: () => false })
+    const dispose = vi.spyOn(api, 'sidechatDispose').mockResolvedValue({ accepted: true })
+    const props = viewProps(makeArchiveCtx(threadStore(), host), true)
+    props.tab = { ...props.tab, meta: { autoCreate: true } }
+    const onTabChange = vi.fn()
+    // No existing thread/last-thread hint for this parent: shared pages would
+    // otherwise correctly reattach instead of exercising the creation guard.
+    const scope = { sessionId: 'floating-parent-' + multipleTabs, cwd: '/p' }
+    const { unmount } = renderRoot(createElement(SideChatView, { ...props, scope, multipleTabs, onTabChange }))
+    await act(async () => {})
+    expect(onTabChange).toHaveBeenCalledWith({ meta: { threadId: 'session-new' } })
+    expect(host.betterSidebar.updateTab).not.toHaveBeenCalled()
+    expect(host.archiveSession).not.toHaveBeenCalled()
+    expect(dispose).not.toHaveBeenCalled()
+    unmount(); dispose.mockRestore()
+  })
+
+  it('a floating seat opens new threads through its callback, not either native page mode', async () => {
+    const host = makeArchiveHost()
+    const onOpenThread = vi.fn()
+    const { container, unmount } = renderRoot(createElement(SideChatView, {
+      ...viewProps(makeArchiveCtx(threadStore(), host), true), onOpenThread,
+    }))
+    await act(async () => {})
+    const plus = container.querySelector<HTMLButtonElement>('button[aria-label="新建对话"]')!
+    await act(async () => { plus.click() })
+    expect(onOpenThread).toHaveBeenCalledWith('session-new')
+    expect(host.betterSidebar.openTab).not.toHaveBeenCalled()
+    expect(host.betterSidebar.updateTab).not.toHaveBeenCalled()
+    unmount()
+  })
+
+  it('closing a starting tab releases the newly created orphan instead of rebinding', async () => {
+    const host = makeArchiveHost()
+    Object.assign(host.betterSidebar, { hasTab: () => false })
+    const dispose = vi.spyOn(api, 'sidechatDispose').mockResolvedValue({ accepted: true })
+    const props = viewProps(makeArchiveCtx(threadStore(), host), true)
+    props.tab = { ...props.tab, meta: { autoCreate: true } }
+    const { unmount } = renderRoot(createElement(SideChatView, props))
+    await act(async () => {})
+    expect(host.betterSidebar.updateTab).not.toHaveBeenCalled()
+    expect(host.archiveSession).toHaveBeenCalledWith('session-new', { stopActivity: true })
+    expect(dispose).toHaveBeenCalledWith('session-new')
+    unmount(); dispose.mockRestore()
   })
 })
 
@@ -608,7 +808,7 @@ describe('SideChatView queue, echo and model picker', () => {
   }
 
   it('creates a fresh thread from the leftmost + button', async () => {
-    const { container, unmount } = renderRoot(createElement(SideChatView, viewProps(makeCtx(threadStore()))))
+    const { container, unmount } = renderRoot(createElement(SideChatView, viewProps(makeCtx(threadStore()), true)))
     await act(async () => {})  // flush the initial transcript pull
 
     const plus = container.querySelector<HTMLButtonElement>('button[aria-label="新建对话"]')
@@ -665,7 +865,7 @@ describe('SideChatView queue, echo and model picker', () => {
     // explain themselves otherwise), and the native `title` bubble is gone:
     // the styled popup replaced it.
     for (const control of [newThread, threads, save, archive, model, send]) {
-      expect(control.getAttribute('title'), 'no native title bubble').toBeNull()
+      expect(control.getAttribute('title') ?? '', 'no native title bubble').toBe('')
       const anchor = control.parentElement
       expect(anchor?.tagName, 'each control sits in a hover anchor').toBe('SPAN')
       expect(composer!.contains(anchor), 'the anchor must be inside the composer box').toBe(true)

@@ -12,8 +12,8 @@ import {
   IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronRightOutlineRegular,
   IconCloseFillRegular, IconCodeOutlineRegular, IconCopyOutlineRegular, IconEllipsisOutlineRegular,
   IconPlusOutlineRegular,
-  IconRefreshOutlineRegular, IconSparkleRegular, IconTrashOutlineRegular, Menu, writeClipboard,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+  IconRefreshOutlineRegular, IconSparkleRegular, IconTrashOutlineRegular, writeClipboard,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Context } from '../../context-types.ts'
 import type { GitLineCounts, GitLogEntry, GitStatusEntry, GitStatusResult, GitWorktree, SessionScope } from '../api.ts'
 import { api, SidebarApiError } from '../api.ts'
@@ -24,8 +24,10 @@ import { resolveSidebarPath } from '../paths.ts'
 import { isZh, t } from '../locales.ts'
 import { GitGraphSection, type GraphDetailsSelection } from './GitGraphSection.tsx'
 import type { SidebarDiffRef } from '../state.ts'
+import { buildRepositoryLabels } from './repo-labels.ts'
+import { RepoSwitcher } from './RepoSwitcher.tsx'
 import {
-  ConfirmDialog, IconButton, Notice, StatusBadge, invalidateGitStatus, statusOfXY,
+  ActionButton, ConfirmDialog, IconButton, Menu, Notice, StatusBadge, TextArea, WorkbenchSection, WorkbenchStack, invalidateGitStatus, statusOfXY,
   useGitStatus, type GitFileStatus, type GitTone, type StatusTone,
 } from '../ui/index.ts'
 import { buildChangeTree, sumLineCounts, type ChangeDir, type ChangeFile, type ChangeNode } from './change-tree.ts'
@@ -65,6 +67,19 @@ const BADGE_TONE: Record<GitTone, StatusTone> = {
  *  this so non-Error rejections never render as '[object Object]'). */
 function errorMessage(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason)
+}
+
+/** Existing Host fact used only to disambiguate ambiguous path spellings (a
+ *  leading `//` is either POSIX or Windows UNC). Read through the guarded
+ *  face; never rendered and never requested. */
+function hostHomeOf(ctx: Context | undefined): string | undefined {
+  try {
+    const remote = ctx?.get('remote') as { $host?: { home?: unknown } } | undefined
+    return typeof remote?.$host?.home === 'string' ? remote.$host.home : undefined
+  } catch {
+    // A composition without the Remote service must not take the lens down.
+    return undefined
+  }
 }
 
 /** One checkout root in the form comparisons use: `git rev-parse` reports
@@ -220,8 +235,8 @@ function PlusMinus(props: { additions: number; deletions: number; note?: string 
   return (
     <span className={css.lineCounts} data-lines={props.note ?? 'count'}
       data-added={props.additions} data-deleted={props.deletions}>
-      {props.additions > 0 && <span className={diffCss.statAdd}>+{props.additions}</span>}
-      {props.deletions > 0 && <span className={diffCss.statDel}>−{props.deletions}</span>}
+      {props.additions > 0 && <span className={diffCss.statAdd}>+{props.additions.toLocaleString()}</span>}
+      {props.deletions > 0 && <span className={diffCss.statDel}>−{props.deletions.toLocaleString()}</span>}
     </span>
   )
 }
@@ -417,6 +432,8 @@ export function GitLens(props: GitLensProps) {
   const [graphRefresh, setGraphRefresh] = useState(0)
   const [changesOpen, setChangesOpen] = useState(true)
   const [graphOpen, setGraphOpen] = useState(true)
+  /** Section weights of the changes/graph stack; kept in memory, the Git page has no settings key yet. */
+  const [sectionWeights, setSectionWeights] = useState<Record<string, number>>({})
   /**
    * The open More Actions menu: the trigger's viewport corner (null = closed).
    * Its repo/worktree rows carry nested submenus, which the primitives anchor
@@ -556,6 +573,25 @@ export function GitLens(props: GitLensProps) {
   if (lastStatus.current.key !== statusKey) lastStatus.current = { key: statusKey, value: null }
   if (status.snapshot !== null) lastStatus.current.value = status.snapshot
   const snapshot: GitStatusResult | null = status.snapshot ?? lastStatus.current.value
+  // Display-only labels for the picker and the ⋯ → Repository menu. The
+  // reference is the session's existing cwd (best effort — it can shift with
+  // the active worktree); `hostHome` only disambiguates `//` dialects and is
+  // never rendered.
+  const hostHome = hostHomeOf(ctx)
+  // A requested repoRoot can disappear from server discovery; the server then
+  // falls back. Show the RESOLVED status root, never the stale request or an
+  // arbitrary first option — matched by identity but keeping the option's
+  // original root, or a disabled stand-in with its own short label.
+  const actualRoot = snapshot?.root
+  const selectedCandidate = actualRoot === undefined ? undefined : repoChoices.find(root => sameRepoRoot(root, actualRoot))
+  const unlistedRoot = actualRoot !== undefined && selectedCandidate === undefined ? actualRoot : undefined
+  const allRepositoryLabels = useMemo(
+    () => buildRepositoryLabels(unlistedRoot === undefined ? repoChoices : [...repoChoices, unlistedRoot], scope.cwd, hostHome),
+    [repoChoices, unlistedRoot, scope.cwd, hostHome],
+  )
+  const repositoryLabels = unlistedRoot === undefined ? allRepositoryLabels : allRepositoryLabels.slice(0, -1)
+  const resolvedRepository = selectedCandidate ?? actualRoot
+  const resolvedRepositoryLabel = unlistedRoot === undefined ? undefined : allRepositoryLabels.at(-1)?.label
   useEffect(() => {
     const repositories = snapshot?.repositories
     if (repositories !== undefined && repositories.length > 1) setRepoChoices(repositories)
@@ -1072,19 +1108,17 @@ export function GitLens(props: GitLensProps) {
     const totals = staged ? stagedTotal : merge ? undefined : unstagedTotal
     return (
       <div className={css.group} data-group={id}>
-        <div className={`${css.scmHeader} ${css.groupHeader}`}>
-          <button type="button" className={css.scmDisclosure} aria-expanded={open} aria-label={`${label} (${rows.length})`} onClick={() => { toggleDir(key) }}>
-            <span className={css.chevron} data-open={open ? 'true' : undefined} aria-hidden="true"><IconChevronRightOutlineRegular size={12} /></span>
-            {label}
+        <WorkbenchSection title={label} open={open} onOpenChange={() => { toggleDir(key) }}
+          count={<span data-count={rows.length}>{rows.length.toLocaleString()}</span>}
+          actions={<>
             {totals !== undefined && totals.files > 0 && <PlusMinus additions={totals.additions} deletions={totals.deletions} note="group" />}
-          </button>
-          <IconButton className={css.headerAction} size="sm" disabled={busy || suggesting}
-            label={staged ? t('unstageAll') : t('stageAll')}
-            icon={staged ? MINUS_ICON : <IconPlusOutlineRegular size={12} />}
-            onClick={() => { stageAll(staged, merge) }} />
-          <span className={css.countPill} data-count={rows.length}>{rows.length}</span>
-        </div>
-        {open && renderTree(nodes, staged, merge)}
+            <IconButton className={css.headerAction} size="sm" disabled={busy || suggesting}
+              label={staged ? t('unstageAll') : t('stageAll')}
+              icon={staged ? MINUS_ICON : <IconPlusOutlineRegular size={12} />}
+              onClick={() => { stageAll(staged, merge) }} />
+          </>}>
+          {open && renderTree(nodes, staged, merge)}
+        </WorkbenchSection>
       </div>
     )
   }
@@ -1104,34 +1138,35 @@ export function GitLens(props: GitLensProps) {
             every view below is pinned to ONE of them — without this row the
             panel silently shows the first root, so nothing on screen says the
             others exist. The switcher is not a second source of truth:
-            `repoChoices` comes from the status snapshot, `chooseRepo` re-pins
-            the scope (reads, writes, graph) to the clicked root. */}
+            repoChoices comes from the status snapshot, chooseRepo re-pins the
+            scope (reads, writes, graph) to the picked root. It renders chips
+            while they fit and one select otherwise; the list is shared with
+            the More -> Repository submenu. */}
         {isRepo && repoChoices.length > 1 && (
-          <div className={css.repoSwitcher} data-scm-repos role="group" aria-label={t('gitRepository')}>
-            {repoChoices.map(root => {
-              const isActive = sameRepoRoot(root, repoRoot ?? snapshot?.root)
-              return (
-                <button key={root} type="button" className={css.repoChip} data-scm-repo={root}
-                  data-active={isActive ? 'true' : undefined} aria-pressed={isActive} title={root}
-                  disabled={busy || suggesting} onClick={() => { chooseRepo(root) }}>
-                  {baseName(root)}
-                </button>
-              )
-            })}
-          </div>
+          <RepoSwitcher
+            labels={repositoryLabels}
+            value={resolvedRepository}
+            standInLabel={resolvedRepositoryLabel}
+            disabled={busy || suggesting}
+            visible={visible && active}
+            onChoose={chooseRepo}
+          />
         )}
 
         {isRepo && (
+          <WorkbenchStack
+            initialWeights={sectionWeights}
+            onResize={setSectionWeights}
+            sections={[
+              {
+                id: 'changes',
+                title: t('gitChanges'),
+                open: changesOpen,
+                weight: 2,
+                content: (
           <section className={css.changesSection} data-scm-section="changes">
-            <div className={css.scmHeader}>
-              <button type="button" className={css.scmDisclosure} aria-expanded={changesOpen}
-                onClick={() => { setChangesOpen(open => !open) }}>
-                <span className={css.chevron} data-open={changesOpen ? 'true' : undefined} aria-hidden="true">
-                  <IconChevronRightOutlineRegular size={12} />
-                </span>
-                {t('gitChanges')}
-              </button>
-              <div className={css.scmActions}>
+            <WorkbenchSection title={t('gitChanges')} open={changesOpen} onOpenChange={setChangesOpen} bodyClassName={css.changesBody}
+              actions={<div className={css.scmActions}>
                 <IconButton size="sm" icon={<IconCheckOutlineRegular size={14} />} label={t('commit')}
                   disabled={!canCommit} onClick={commit} />
                 <IconButton size="sm" icon={<IconRefreshOutlineRegular size={14} />} label={t('refresh')}
@@ -1149,7 +1184,9 @@ export function GitLens(props: GitLensProps) {
                     { id: 'pull', label: t('pull'), disabled: busy || suggesting || snapshot?.detached === true },
                     { id: 'push', label: t('push'), disabled: busy || suggesting || snapshot?.detached === true },
                     ...(repoChoices.length > 1 ? [{ id: 'repos', label: t('gitRepository'),
-                      submenu: repoChoices.map(root => ({ id: `repo:${root}`, label: baseName(root), disabled: busy || suggesting })),
+                      submenu: repoChoices.map(root => ({ id: `repo:${root}`,
+                        label: repositoryLabels.find(item => item.root === root)?.label ?? baseName(root), disabled: busy || suggesting,
+                      })),
                     }] : []),
                     ...(worktrees.length > 1 ? [{ id: 'worktrees', label: t('worktree'),
                       submenu: worktrees.map(entry => ({ id: `worktree:${entry.path}`,
@@ -1164,12 +1201,11 @@ export function GitLens(props: GitLensProps) {
                     else if (id.startsWith('repo:')) chooseRepo(id.slice(5))
                     else if (id.startsWith('worktree:')) chooseWorktree(id.slice(9))
                   }} />
-              </div>
-            </div>
+              </div>}>
             {changesOpen && <div data-scm-changes>
               <div className={css.messageBox} data-message-box>
                 <span className={css.commitInputWrap}>
-                  <textarea ref={commitBoxRef} className={css.commitInput}
+                  <TextArea ref={commitBoxRef} className={css.commitInput}
                     placeholder={busy || suggesting ? '' : messagePlaceholder}
                     value={commitMsg} disabled={busy || suggesting} aria-busy={busy || suggesting}
                     data-message-busy={suggesting || committing ? 'true' : undefined}
@@ -1182,14 +1218,12 @@ export function GitLens(props: GitLensProps) {
                         event.preventDefault(); void suggestMessage()
                       }
                     }} />
-                  {(suggesting || committing) && <span className={css.commitBusyText} role="status" aria-live="polite">
+                  {(suggesting || committing) && <Notice kind="loading" tone="inline" className={css.commitBusyText} role="status">
                     {suggesting ? t('generatingCommitMessage') : t('committingMessage')}
-                  </span>}
-                  <button type="button" className={suggesting ? `${css.suggestButton} ${css.suggestBusy}` : css.suggestButton}
-                    aria-label={generateLabel} aria-busy={suggesting} title={generateLabel}
-                    disabled={busy || suggesting || entries.length === 0} onClick={() => { void suggestMessage() }}>
-                    <IconSparkleRegular size={14} />
-                  </button>
+                  </Notice>}
+                  <IconButton size="sm" className={css.suggestButton}
+                    icon={<IconSparkleRegular size={14} />} label={generateLabel} aria-busy={suggesting}
+                    disabled={busy || suggesting || entries.length === 0} onClick={() => { void suggestMessage() }} />
                 </span>
               </div>
               {clean && <Notice kind="empty">{t('changesClean')}</Notice>}
@@ -1197,19 +1231,19 @@ export function GitLens(props: GitLensProps) {
               {renderGroup('staged', t('gitStagedChanges'), stagedEntries, stagedTree, true)}
               {renderGroup('unstaged', t('gitChanges'), unstagedEntries, unstagedTree, false)}
             </div>}
+            </WorkbenchSection>
           </section>
-        )}
-
-        {isRepo && <section className={graphOpen ? css.graphSection : undefined} data-scm-section="graph">
-          <div className={css.scmHeader}>
-            <button type="button" className={css.scmDisclosure} aria-expanded={graphOpen}
-              onClick={() => { setGraphOpen(open => !open) }}>
-              <span className={css.chevron} data-open={graphOpen ? 'true' : undefined} aria-hidden="true">
-                <IconChevronRightOutlineRegular size={12} />
-              </span>
-              {t('gitGraph')}
-            </button>
-          </div>
+                ),
+              },
+              {
+                id: 'graph',
+                title: t('gitGraph'),
+                open: graphOpen,
+                weight: 1,
+                content: (
+<section className={graphOpen ? css.graphSection : undefined} data-scm-section="graph">
+          <WorkbenchSection title={t('gitGraph')} open={graphOpen} onOpenChange={setGraphOpen}
+            className={css.graphWorkbench} bodyClassName={css.graphArea}>
           {graphOpen && <div data-scm-graph className={css.graphArea}>
             <GitGraphSection
               scope={graphScope}
@@ -1223,7 +1257,13 @@ export function GitLens(props: GitLensProps) {
               onContextMenu={openHistoryMenu}
             />
           </div>}
-        </section>}
+          </WorkbenchSection>
+        </section>
+                ),
+              },
+            ]}
+          />
+        )}
       </div>
 
       {/* A sibling of the scroller: usable even with both sections folded. */}
@@ -1236,21 +1276,21 @@ export function GitLens(props: GitLensProps) {
         <div className={css.footerRow} data-footer-row>
           <Menu open={branchOpen} onClose={() => { setBranchOpen(false) }} portal compact side="top" autoFocus
             className={css.branchMenu}
-            anchor={<button type="button" className={css.branchButton} aria-haspopup="menu" aria-expanded={branchOpen}
+            anchor={<ActionButton variant="ghost" className={css.branchButton} aria-haspopup="menu" aria-expanded={branchOpen}
               title={`${t('branch')}: ${branchLabel}${branchMarkers}`} disabled={busy || suggesting}
               onClick={() => { setBranchOpen(open => !open) }}>
               <IconBranchOutlineRegular size={14} /><span>{branchLabel}{branchMarkers}</span>
-            </button>}
+            </ActionButton>}
             items={branchNames.length === 0 ? [{ id: 'none', label: t('gitBranchesUnavailable'), disabled: true }]
               : branchNames.map(name => ({ id: name, label: name, disabled: busy || suggesting }))}
             selectedId={branch}
             onSelect={name => { setBranchOpen(false); void checkout(name) }} />
-          <button type="button" className={css.syncButton} aria-label={syncLabel} title={syncLabel}
+          <ActionButton variant="ghost" className={css.syncButton} aria-label={syncLabel} title={syncLabel}
             disabled={!canSync} onClick={sync}>
             <IconRefreshOutlineRegular size={11} />
             <span>{snapshot?.upstream !== undefined && snapshot.ahead !== undefined && snapshot.behind !== undefined
-              ? `${snapshot.behind}↓ ${snapshot.ahead}↑` : syncLabel}</span>
-          </button>
+              ? `${snapshot.behind.toLocaleString()}↓ ${snapshot.ahead.toLocaleString()}↑` : syncLabel}</span>
+          </ActionButton>
         </div>
       </div>}
 

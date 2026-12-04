@@ -45,6 +45,7 @@ import {
   IconBrowseOutlineRegular,
   IconChevronRightOutlineRegular,
   IconCloseFillRegular,
+  IconCodeOutlineRegular,
   IconEditOutlineRegular,
   IconNewChatOutlineRegular,
   IconPaperclipOutlineRegular,
@@ -70,7 +71,7 @@ import {
   type SearchBlockLabels,
   type TerminalBlockLabels,
   type WebBlockLabels,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ImageMarkdownSource } from './image-markdown-source.tsx'
 import { markdownLabels, markdownTextProps } from './markdown-labels.tsx'
 import { producedFilePaths, resolveProducedPath } from './sidechat-mentions.ts'
@@ -97,22 +98,24 @@ import {
   SIDE_NEW_THREAD_TITLE,
   sideThreadRows,
   threadHasCompletedTurn,
+  type SideThreadRow,
   threadTrailingPending,
   type SidechatLiveEvent,
   type SidechatModelCatalog,
   type SidechatModelInfo,
   type SidechatPendingInput,
   type SidechatThreadInfo,
-  type SideThreadRow,
 } from '../sidechat-core.ts'
 import {
   formatDurationMs,
   formatTokens,
+  parseArgsObject,
   toolArgsSummary,
   transcriptRows,
   sidechatRowKey,
   type SidechatAttachment,
   type SidechatToolCard,
+  type SidechatToolChild,
   type SidechatTranscriptRow,
 } from './sidechat-transcript.ts'
 import { api, mediaUrl, SidebarApiError } from './api.ts'
@@ -123,6 +126,9 @@ import type { SessionScope } from './api.ts'
 import type { SidebarTab } from './state.ts'
 import { MARKDOWN_IMAGE_DIR_DEFAULT, SIDECHAT_SUBMIT_KEY_DEFAULT, type SidechatSubmitKey } from '../prefs-shared.ts'
 import css from './SideChatView.module.css'
+// The host menu renders in a portal outside this view's surface; this carries
+// the plugin's flat 1px chrome onto it (the settings/selection menus share it).
+import menuCss from './ui/menu.module.css'
 
 /**
  * Fallback poll cadence while the selected thread is running and the tab
@@ -236,15 +242,9 @@ function scheduleLastThreadsWrite(): void {
   }, 200)
 }
 
-/**
- * A native tab's record and its navigation params live in the host's memory
- * only, so collapsing the sidebar (or restarting DSH) remounts the tab with
- * NO thread bound — the autoCreate path — and the reader would land in a
- * brand-new empty thread instead of the one they were in. Remembering the
- * last thread per session is what makes the reattach below possible; the
- * storage is best-effort (a denied or unparseable entry just means the
- * reattach falls back to the newest thread).
- */
+/** Read the legacy last-thread hint for external consumers. It is deliberately
+ * NOT a restore authority: native/sidechat-bindings stores each occurrence's
+ * exact thread, whereas a per-session hint collapses every tab onto one. */
 function loadLastThreads(): void {
   if (lastThreadsLoaded) return
   lastThreadsLoaded = true
@@ -261,7 +261,7 @@ function loadLastThreads(): void {
   }
 }
 
-/** The thread a session's side-chat tab was last bound to, if any. */
+/** The thread a session last used (the shared page's reattach hint). */
 function lastSidechatThread(sessionId: string): string | undefined {
   loadLastThreads()
   return lastThreadBySession.get(sessionId)
@@ -351,6 +351,7 @@ interface ArchivedSessionsFace {
 
 interface ArchiveSessionFace {
   archiveSession?: (sessionId: string, options: { stopActivity: boolean }) => Promise<void>
+  unarchiveSession?: (sessionId: string) => Promise<void>
 }
 
 /** A stable "nothing is archived" snapshot: the archive set feeds
@@ -508,6 +509,27 @@ function isWorkRow(
 const RUNNING_LINE_MAX = 80
 
 /**
+ * The collapsed line's summary plus the `run_code` program body.
+ *
+ * `run_code`'s own presentation is the host's `code` variant: the model-written
+ * `description` is the line and the program is the body. Every other tool keeps
+ * `toolArgsSummary` — the counted per-row parse the typing-cost spec pins.
+ * @param name - the wire tool name.
+ * @param args - the raw arguments JSON.
+ * @returns the one-line metatext and, for run_code, its program text.
+ */
+function toolRowParts(name: string, args: string | undefined): { meta: string; code?: string } {
+  if (name !== 'run_code') return { meta: toolArgsSummary(args) }
+  const parsed = parseArgsObject(args)
+  const description = typeof parsed?.description === 'string' ? parsed.description.trim() : ''
+  const code = typeof parsed?.code === 'string' && parsed.code !== '' ? parsed.code : undefined
+  return {
+    meta: description === '' ? toolArgsSummary(args) : description,
+    ...(code === undefined ? {} : { code }),
+  }
+}
+
+/**
  * What a RUNNING turn's control line says beyond its label (host
  * `liveProcessDetail`): the running tool with its one-line arguments, or the
  * first line of the reasoning being streamed.
@@ -518,7 +540,7 @@ function runningProcessLine(
   row: Extract<SidechatTranscriptRow, { kind: 'reasoning' | 'tool' }>,
 ): string | undefined {
   if (row.kind === 'tool') {
-    const summary = toolArgsSummary(row.args)
+    const summary = toolRowParts(row.name, row.args).meta
     return summary === '' ? row.name : `${row.name} · ${summary}`
   }
   const first = row.text.split('\n', 1)[0]?.trim() ?? ''
@@ -683,9 +705,80 @@ function toolLeading(name: string, failed: boolean): React.ReactNode {
     case 'glob':
     case 'web_search':
       return <IconSearchOutlineRegular size={14} />
+    case 'run_code':
+      return <IconCodeOutlineRegular size={14} />
     default:
       return <IconSparkleRegular size={14} />
   }
+}
+
+/** The display fields a direct tool row and a PTC sub-call share. */
+interface ToolRowData {
+  name: string
+  failed: boolean
+  args?: string
+  resultText?: string
+  executing?: boolean
+  card?: SidechatToolCard
+  resultAttachments?: readonly SidechatAttachment[]
+}
+
+/**
+ * One tool row: the collapsed line plus the disclosed arguments/result or the
+ * structured card. A direct call and each PTC sub-call render through this one
+ * helper, so a sub-call's atoms (terminal / diff / read / search / web) can
+ * never drift from the same tool's direct-call row.
+ */
+function ToolRowView(props: {
+  row: ToolRowData
+  nodeKey: string
+  labels: RowLabels
+  attachments: (list: readonly SidechatAttachment[]) => React.ReactNode
+}): React.ReactNode {
+  const { row, labels } = props
+  const parts = toolRowParts(row.name, row.args)
+  const resultAttachments = row.resultAttachments === undefined || row.resultAttachments.length === 0
+    ? null
+    : props.attachments(row.resultAttachments)
+  const body = (
+    <>
+      {row.card !== undefined
+        ? toolCardBody(row.card, row.executing === true, labels)
+        : (
+          <>
+            {parts.code !== undefined
+              ? <pre className={css.sidechatRowCode}>{parts.code}</pre>
+              : row.args !== undefined && (
+                <>
+                  <div className={css.sidechatToolSectionLabel}>{t('sideChatToolArguments')}</div>
+                  <pre className={css.sidechatRowCode}>{row.args}</pre>
+                </>
+              )}
+            {row.resultText !== undefined && (
+              <>
+                <div className={css.sidechatToolSectionLabel}>{t('sideChatToolResult')}</div>
+                <pre className={css.sidechatRowCode}>{row.resultText}</pre>
+              </>
+            )}
+          </>
+        )}
+      {resultAttachments}
+    </>
+  )
+  const hasBody = row.card !== undefined || row.args !== undefined || row.resultText !== undefined
+    || resultAttachments !== null
+  return (
+    <CollapsibleRow
+      key={props.nodeKey}
+      label={row.name}
+      meta={parts.meta}
+      icon={toolLeading(row.name, row.failed)}
+      mono
+      streaming={row.executing === true}
+      failed={row.failed}
+      {...(hasBody ? { children: body } : {})}
+    />
+  )
 }
 
 /** The per-view helpers every row renderer needs, collected in one stable
@@ -798,7 +891,9 @@ function renderRow(row: SidechatTranscriptRow, labels: RowLabels, surface: RowSu
       // reader does differs — resend, or continue in a fresh turn.
       return (
         <div key={key} className={css.sidechatTerminal}>
-          {t(row.reason === 'max-tokens' ? 'sideChatTerminalMaxTokens' : 'sideChatTerminalAborted')}
+          {t(row.reason === 'max-tokens'
+            ? 'sideChatTerminalMaxTokens'
+            : row.reason === 'blocked' ? 'sideChatTerminalBlocked' : 'sideChatTerminalAborted')}
         </div>
       )
     case 'compaction': {
@@ -888,53 +983,48 @@ function renderRow(row: SidechatTranscriptRow, labels: RowLabels, surface: RowSu
       )
     }
     case 'tool': {
-      // A tool WITHOUT a structured card (grep/glob/web_search and every host
-      // tool this view does not know): the collapsed line carries the one-line
-      // argument summary, and the disclosed body splits into two LABELLED
-      // sections — raw arguments, then raw output — so a reader who expands
-      // always knows which block is which (two unlabelled <pre>s of JSON next
-      // to raw output was a wall of escaped quotes).
-      const resultAttachments = row.resultAttachments === undefined || row.resultAttachments.length === 0
-        ? null
-        : surface.attachments(row.resultAttachments)
-      const body = (
-        <>
-          {row.card !== undefined
-            ? toolCardBody(row.card, row.executing === true, labels)
-            : (
-              <>
-                {row.args !== undefined && (
-                  <>
-                    <div className={css.sidechatToolSectionLabel}>{t('sideChatToolArguments')}</div>
-                    <pre className={css.sidechatRowCode}>{row.args}</pre>
-                  </>
-                )}
-                {row.resultText !== undefined && (
-                  <>
-                    <div className={css.sidechatToolSectionLabel}>{t('sideChatToolResult')}</div>
-                    <pre className={css.sidechatRowCode}>{row.resultText}</pre>
-                  </>
-                )}
-              </>
-            )}
-          {resultAttachments}
-        </>
-      )
+      const children = row.children
+      if (children === undefined || children.length === 0) {
+        return <ToolRowView row={row} nodeKey={key} labels={labels} attachments={surface.attachments} />
+      }
+      // PTC tree: the root row owns the whole `run_code` call, and its
+      // sub-calls hang BESIDE the root disclosure (never inside it), so a
+      // collapsed root still shows what the program actually did — the same
+      // composition as the host's ToolCallTree.
       return (
-        <CollapsibleRow
-          key={key}
-          label={row.name}
-          meta={toolArgsSummary(row.args)}
-          icon={toolLeading(row.name, row.failed)}
-          mono
-          streaming={row.executing === true}
-          failed={row.failed}
-          {...(row.args === undefined && row.resultText === undefined && row.card === undefined
-            && resultAttachments === null ? {} : { children: body })}
-        />
+        <div key={key} className={css.sidechatToolTree} data-sidechat-tool-tree="">
+          <ToolRowView row={row} nodeKey={key} labels={labels} attachments={surface.attachments} />
+          <div className={css.sidechatSubCalls} data-sidechat-subcalls="">
+            {children.map(child => renderToolChild(child, labels, surface.attachments))}
+          </div>
+        </div>
       )
     }
   }
+}
+
+/** One PTC sub-call, rendered recursively: the leaf tool row plus its own
+ *  children in the same hairline-indented column. */
+function renderToolChild(
+  child: SidechatToolChild,
+  labels: RowLabels,
+  attachments: (list: readonly SidechatAttachment[]) => React.ReactNode,
+): React.ReactNode {
+  const nested = child.children
+  return (
+    <div
+      key={`${String(child.seq)}:${child.callId}`}
+      className={css.sidechatSubCall}
+      data-sidechat-subcall=""
+    >
+      <ToolRowView row={child} nodeKey={`ptc:${String(child.seq)}`} labels={labels} attachments={attachments} />
+      {nested !== undefined && nested.length > 0 && (
+        <div className={css.sidechatSubCalls} data-sidechat-subcalls="">
+          {nested.map(grandchild => renderToolChild(grandchild, labels, attachments))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 /** One side conversation tab (one thread per tab, Codex-style). */
@@ -952,10 +1042,29 @@ export function SideChatView(props: {
   /** Obsidian image directory. Absent (older callers, specs) uses `images`
    *  under the session project root. */
   imageDir?: string
+  /** Whether each thread gets its own native page (the default is one shared
+   *  page). Passed from the descriptor's live prefs snapshot. */
+  multipleTabs?: boolean
+  /** A floating seat binds the same view without inventing a sidebar service. */
+  onTabChange?(patch: Partial<SidebarTab>): void
+  onOpenThread?(threadId: string): void
 }): React.ReactNode {
-  const { ctx, scope, tab, visible } = props
+  const { ctx, scope, tab, visible, onTabChange } = props
   const imageDir = props.imageDir ?? MARKDOWN_IMAGE_DIR_DEFAULT
   const submitKey = props.submitKey ?? SIDECHAT_SUBMIT_KEY_DEFAULT
+  const multipleTabs = props.multipleTabs === true
+  const updateSeat = useCallback((patch: Partial<SidebarTab>): void => {
+    if (onTabChange !== undefined) onTabChange(patch)
+    else ctx.get('betterSidebar')?.updateTab(tab.id, patch, scope.sessionId)
+  }, [onTabChange, ctx, tab.id, scope.sessionId])
+  const openThreadSeat = (id: string): void => {
+    if (props.onOpenThread !== undefined) props.onOpenThread(id)
+    else if (multipleTabs) ctx.get('betterSidebar')?.openTab({ type: 'sidechat', meta: { threadId: id } }, scope)
+    else {
+      parkSidechatReopen(id)
+      ctx.get('betterSidebar')?.openTab({ type: 'sidechat' }, scope)
+    }
+  }
   /** The main conversation's work-details preference, read live (see
    *  sidechat-work-details.ts): the two transcripts of one conversation must
    *  agree about how much process detail to show. */
@@ -1082,7 +1191,7 @@ export function SideChatView(props: {
     return sideThreadRows(list.byId, scope.sessionId).filter(row => !archived.has(row.id))
   }, [list, scope.sessionId, archivedIds])
 
-  /** The newest thread of `candidates`: the session list carries the thread
+  /** The newest thread of candidates: the session list carries the thread
    *  rows but not their age, so the creation order comes from the host's
    *  subagent catalog. An untouched "new thread" placeholder only wins when
    *  nothing else is left. */
@@ -1099,6 +1208,22 @@ export function SideChatView(props: {
   // The thread this tab is bound to rides tab.meta (refresh-restored).
   const threadId = sidechatThreadIdOf(tab)
   const autoCreate = (tab.meta as { autoCreate?: unknown } | undefined)?.autoCreate === true
+
+  // An archived side thread cannot run a turn: the host's archived-session gate
+  // ends every wake as `blocked` with no model request (#1265). Side threads are
+  // only ever archived by the old tab-close path (the archive control is
+  // disabled for them, #949), so binding one is repaired by restoring it rather
+  // than by dropping the conversation. A host without the unarchive face keeps
+  // the old fallback for an independent occurrence.
+  useEffect(() => {
+    if (threadId === undefined || !archivedIds.includes(threadId)) return
+    const service = ctx.get('uiWorkspace') as unknown as ArchiveSessionFace | undefined
+    if (service?.unarchiveSession !== undefined) {
+      void service.unarchiveSession(threadId).catch(() => {})
+      return
+    }
+    if (multipleTabs) updateSeat({ meta: {}, title: t('sideChatUntitled') })
+  }, [archivedIds, threadId, multipleTabs, updateSeat, ctx])
 
   const draft = useSidechatDraft(threadId)
   const composer = draft.owner.text
@@ -1266,54 +1391,74 @@ export function SideChatView(props: {
 
   /** Create this tab's thread (immediate-create tabs and hero retries). */
   const startThread = useCallback(async (): Promise<void> => {
-    if (inFlightStarts.has(tab.id)) return
-    inFlightStarts.add(tab.id)
+    const startKey = JSON.stringify([scope.sessionId, tab.id])
+    if (inFlightStarts.has(startKey)) return
+    inFlightStarts.add(startKey)
     setBusy('starting')
     setError(null)
     try {
       const { childId } = await api.sidechatStart(scope.sessionId)
+      const sidebar = ctx.get('betterSidebar')
+      if (onTabChange === undefined && sidebar?.hasTab?.(tab.id, scope.sessionId) === false) {
+        // The user closed this unbound tab while creation was in flight.
+        // Release only the new orphan, never update another occurrence.
+        const workspace = ctx.get('uiWorkspace') as unknown as ArchiveSessionFace | undefined
+        try { await workspace?.archiveSession?.(childId, { stopActivity: true }) }
+        finally { await api.sidechatDispose(childId) }
+        return
+      }
       // Name the seat session: the same native id names a tab in every session.
-      ctx.get('betterSidebar')?.updateTab(tab.id, { meta: { threadId: childId } }, scope.sessionId)
+      updateSeat({ meta: { threadId: childId } })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      inFlightStarts.delete(tab.id)
+      inFlightStarts.delete(startKey)
       setBusy(null)
     }
-  }, [ctx, scope.sessionId, tab.id])
+  }, [updateSeat, scope.sessionId, tab.id, ctx, onTabChange])
 
   /**
-   * The existing thread an unbound side chat should reattach to: the binding
-   * this session was last in (kept only while the thread is still listed — a
-   * deleted or archived thread must not be revived), then the newest thread
-   * that already carries a real first prompt.
+   * The existing thread a SHARED-page side chat should reattach to: the
+   * binding this session was last in (while still listed), then the newest
+   * thread with a real prompt. Independent occurrences do not use it — they
+   * restore by exact contentId in the adapter.
    */
   const reattachTarget = useCallback((): string | undefined => {
     const remembered = lastSidechatThread(scope.sessionId)
-    if (remembered !== undefined && (threads.length === 0 || threads.some(row => row.id === remembered))) {
-      return remembered
+    if (remembered !== undefined) {
+      if (!archivedIds.includes(remembered)) {
+        // A live remembered thread (an empty `threads` here means the list has
+        // not loaded yet, the old `threads.length === 0` case).
+        if (threads.length === 0 || threads.some(row => row.id === remembered)) return remembered
+      } else {
+        // An archived remembered thread is the exact state the old tab-close
+        // path produced (#1265). Restore it instead of silently opening an
+        // empty page — but only when the host can unarchive it; otherwise the
+        // binding would be a dead end that accepts prompts and never replies.
+        const workspace = ctx.get('uiWorkspace') as unknown as ArchiveSessionFace | undefined
+        if (workspace?.unarchiveSession !== undefined) return remembered
+      }
     }
     return newestThreadId(threads)
-  }, [newestThreadId, scope.sessionId, threads])
+  }, [archivedIds, ctx, newestThreadId, scope.sessionId, threads])
 
-  // Codex-style immediate create: an autoCreate tab spawns its thread as soon
-  // as it first renders. A tab that LOST its binding (a panel collapse or a
-  // restart — the host holds navigation params in memory only, see
-  // loadLastThreads) reattaches to the thread the session was last in instead
-  // of leaving yet another orphan "Side: New thread" session behind.
+  // autoCreate is an explicit NEW conversation in independent mode; in shared
+  // mode a tab that lost its binding reattaches to the session's last thread
+  // instead of leaving another orphan "Side: New thread" behind.
   useEffect(() => {
     if (threadId !== undefined || !visible) return
-    const reattach = reattachTarget()
-    if (reattach !== undefined) {
-      // Name the seat session: the same native id names a tab in every session.
-      ctx.get('betterSidebar')?.updateTab(tab.id, { meta: { threadId: reattach } }, scope.sessionId)
-      return
+    if (!multipleTabs) {
+      const reattach = reattachTarget()
+      if (reattach !== undefined) {
+        updateSeat({ meta: { threadId: reattach } })
+        return
+      }
     }
     if (autoCreate) void startThread()
-  }, [threadId, autoCreate, visible, startThread, reattachTarget, ctx, tab.id, scope.sessionId])
+  }, [threadId, autoCreate, visible, startThread, reattachTarget, multipleTabs, updateSeat])
 
-  // Remember the thread this tab holds, so reopening the panel (or a restart)
-  // reattaches it instead of minting another one.
+  // Compatibility hint for consumers of the old last-thread key. Our own
+  // restoration never reads it: every native occurrence has its own binding.
   useEffect(() => {
     if (threadId !== undefined) rememberSidechatThread(scope.sessionId, threadId)
   }, [threadId, scope.sessionId])
@@ -1326,12 +1471,12 @@ export function SideChatView(props: {
     const title = threadDisplayTitle(display)
     if (title !== '' && title !== tab.title) {
       try {
-        ctx.get('betterSidebar')?.updateTab(tab.id, { title }, scope.sessionId)
+        updateSeat({ title })
       } catch {
         // A stale title is cosmetic; the thread keeps working.
       }
     }
-  }, [summary, tab.id, tab.title, ctx, scope.sessionId])
+  }, [summary, tab.title, updateSeat])
 
   /** One transcript pull: the thread's own events beyond the cached tail
    *  (first attach = the whole seed-cut slice; polls = afterSeq deltas),
@@ -1686,8 +1831,7 @@ export function SideChatView(props: {
     try {
       const { childId } = await api.sidechatStart(scope.sessionId)
       rememberSidechatThread(scope.sessionId, childId)
-      parkSidechatReopen(childId)
-      ctx.get('betterSidebar')?.openTab({ type: 'sidechat' }, scope)
+      openThreadSeat(childId)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -1695,13 +1839,12 @@ export function SideChatView(props: {
     }
   }
 
-  /** Switch to an existing thread: parked for createTab, deduped to the
-   *  already-open tab when there is one. */
+  /** Switch to an existing thread: an independent page identifies it by meta,
+   *  the shared page parks it and lets the host focus the one page. */
   const openExistingThread = (id: string): void => {
     setMenuOpen(false)
     if (id === threadId) return
-    parkSidechatReopen(id)
-    ctx.get('betterSidebar')?.openTab({ type: 'sidechat' }, scope)
+    openThreadSeat(id)
   }
 
   const menuItems = useMemo<MenuEntry[]>(() => {
@@ -1840,6 +1983,12 @@ export function SideChatView(props: {
         throw new Error('Sidechat surface is no longer active or the prompt is empty')
       }
       setError(null)
+      // Repair an archived thread before the first prompt: the restore runs in
+      // parallel with typing, so a fast send can still arrive here first.
+      const workspace = ctx.get('uiWorkspace') as unknown as ArchiveSessionFace | undefined
+      if (workspace?.unarchiveSession !== undefined && archivedSessionIdsOf(ctx).includes(childId)) {
+        await workspace.unarchiveSession(childId)
+      }
       await api.sidechatPrompt(childId, text)
       if (surfaceBinding.active) {
         void fetchThread(childId)
@@ -1849,7 +1998,7 @@ export function SideChatView(props: {
       if (surfaceBinding.active) setError(cause instanceof Error ? cause.message : String(cause))
       throw cause
     }
-  }, [surfaceBinding, fetchThread, fetchInfo])
+  }, [surfaceBinding, fetchThread, fetchInfo, ctx])
   /** The GenUI binding every transcript row shares (identity matters: the row
    *  memo below must not rebuild a row for an unchanged thread/visibility). */
   const genuiRowSurface = useMemo<SidechatRowSurfaceBinding>(
@@ -1961,6 +2110,15 @@ export function SideChatView(props: {
     try {
       const images = await encodeSidechatImages(attempt)
       if (!attempt.owner.active) return
+      // An archived thread's wake is refused by the host's archived-session
+      // gate before any model request (#1265): restore it right before the
+      // prompt. The bind effect above normally wins this race; this covers a
+      // thread archived while the panel was already open.
+      const workspace = ctx.get('uiWorkspace') as unknown as ArchiveSessionFace | undefined
+      if (workspace?.unarchiveSession !== undefined && archivedSessionIdsOf(ctx).includes(childId)) {
+        await workspace.unarchiveSession(childId)
+        if (!attempt.owner.active) return
+      }
       const result = await api.sidechatPrompt(childId, attempt.text, images)
       if (!attempt.owner.active) return
       setEcho({ text: attempt.text, messageId: result.messageId, hasImages: images.length > 0 })
@@ -2000,16 +2158,6 @@ export function SideChatView(props: {
     }
   }
 
-  /** The thread that should replace `excludeId` once it is archived: the newest
-   *  real thread first (the host's own subagent catalog carries the creation
-   *  order), the newest placeholder only when nothing else is left, and
-   *  `undefined` when the thread menu is empty — the tab then unbinds to the
-   *  empty state instead of staying bound to an archived session. */
-  const fallbackThreadId = useCallback(
-    (excludeId: string): string | undefined => newestThreadId(threads.filter(row => row.id !== excludeId)),
-    [newestThreadId, threads],
-  )
-
   const handleSave = async (): Promise<void> => {
     if (threadId === undefined || !canSave || busy !== null) return
     setBusy('saving')
@@ -2035,14 +2183,19 @@ export function SideChatView(props: {
     }
   }
 
+  /** The thread that should replace `excludeId` on the SHARED page once it is
+   *  archived: the newest real thread first, the newest placeholder only when
+   *  nothing else is left, and undefined when the menu is empty. */
+  const fallbackThreadId = useCallback(
+    (excludeId: string): string | undefined => newestThreadId(threads.filter(row => row.id !== excludeId)),
+    [newestThreadId, threads],
+  )
+
   /** Archive the bound thread on the host (the same capability the session
    *  list's own archive action uses; `stopActivity` settles a running agent
-   *  first). Disabled for a side thread: the host session list never lists a
-   *  subagent-origin row, so no "unarchive" entry could ever recover it (issue
-   *  #949) — the guard below makes that a hard rule, not just a disabled
-   *  styling. For a recoverable binding the tab then moves to another live
-   *  thread: leaving it bound to an archived session would dead-end the panel,
-   *  because the host refuses to open archived sessions. */
+   *  first). The upstream #949 guard still disables this for subagent threads.
+   *  An independent occurrence unbinds only itself; the shared page moves to
+   *  another live thread. */
   const handleArchive = async (): Promise<void> => {
     if (threadId === undefined || busy !== null || archiveBlocked) return
     setBusy('archiving')
@@ -2052,8 +2205,13 @@ export function SideChatView(props: {
       const service = ctx.get('uiWorkspace') as unknown as ArchiveSessionFace | undefined
       if (service?.archiveSession === undefined) throw new Error('the workspace service is unavailable')
       await service.archiveSession(threadId, { stopActivity: true })
-      const next = fallbackThreadId(threadId)
-      ctx.get('betterSidebar')?.updateTab(tab.id, { meta: next === undefined ? {} : { threadId: next } })
+      if (multipleTabs) {
+        // Never steal another open tab's thread after archiving this one.
+        updateSeat({ meta: {}, title: t('sideChatUntitled') })
+      } else {
+        const next = fallbackThreadId(threadId)
+        updateSeat({ meta: next === undefined ? {} : { threadId: next } })
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -2065,7 +2223,7 @@ export function SideChatView(props: {
   //    until the thread lands; legacy persisted tabs offer a manual start) ──
   if (threadId === undefined) {
     return (
-      <div className={css.sidechat}>
+      <div className={css.sidechat} data-sidebar-surface="sidechat">
         <div className={css.sidechatHero}>
           <IconNewChatOutlineRegular />
           <div
@@ -2087,13 +2245,24 @@ export function SideChatView(props: {
               {error === null ? t('sideChatNew') : t('sideChatRetry')}
             </button>
           )}
+          {threads.length > 0 && !autoCreate && (
+            <Menu
+              open={menuOpen}
+              anchor={<button type="button" className={css.sidechatIconBtn} aria-label={t('sideChatThreads')} onClick={() => { setMenuOpen(value => !value) }}><IconHistoryOutline16 /></button>}
+              items={menuItems}
+              onSelect={(id) => { if (id === '$new') void openNewThread(); else openExistingThread(id) }}
+              onClose={() => { setMenuOpen(false) }}
+              portal
+              dense
+            />
+          )}
         </div>
       </div>
     )
   }
 
   return (
-    <div className={css.sidechat}>
+    <div className={css.sidechat} data-sidebar-surface="sidechat">
       {connectionState !== undefined && connectionState !== 'connected' && (
         <ConnectionIndicator
           state={connectionState}
@@ -2366,6 +2535,7 @@ export function SideChatView(props: {
             <ComposerTip label={t('sideChatThreads')}>
               <Menu
                 open={menuOpen}
+                listClassName={menuCss.menu}
                 anchor={(
                   <button
                     type="button"
@@ -2415,6 +2585,7 @@ export function SideChatView(props: {
           >
             <Menu
               open={modelMenuOpen}
+              listClassName={menuCss.menu}
               anchor={(
                 <button
                   type="button"

@@ -10,21 +10,47 @@
  */
 import type { api } from './api.ts'
 import {
+  CLUE_PREFS_ID,
+  CLUE_WINDOW_SURFACE_SETTING,
   EXPLORER_EXCLUDE_DEFAULTS,
   SIDEBAR_PREFS_DEFAULTS,
+  SIDECHAT_ENGINE_SETTING,
   SIDECHAT_PREFS_ID,
   SIDECHAT_SUBMIT_KEY_SETTING,
+  SIDECHAT_TABS_SETTING,
+  TIMELINE_AUTO_FOLD_DONE_SETTING,
+  TIMELINE_FOLD_LEVEL_SETTING,
+  TIMELINE_PREFS_ID,
+  TIMELINE_TAKEOVER_SETTING,
+  isCluePacksMentionEnabled,
+  isClueSourceEnabled,
+  isClueSourceMentionEnabled,
+  parseClueWindowSurface,
   parseMarkdownImageDir,
+  parseSidechatEngine,
   parseSidechatSubmitKey,
+  parseSidechatTabsMode,
+  parseTimelineFoldLevel,
+  parseTimelineTakeover,
+  type ClueWindowSurface,
   type SidebarPrefs,
+  type SidechatEngine,
   type SidechatSubmitKey,
+  type SidechatTabsMode,
+  type TimelineFoldLevel,
 } from '../prefs-shared.ts'
 
 export {
+  CLUE_PREFS_ID,
+  CLUE_WINDOW_SURFACE_SETTING,
   EXPLORER_EXCLUDE_DEFAULTS,
   SIDEBAR_PREFS_DEFAULTS,
+  isCluePacksMentionEnabled,
+  isClueSourceEnabled,
+  isClueSourceMentionEnabled,
+  parseClueWindowSurface,
 }
-export type { SidebarPrefs }
+export type { ClueWindowSurface, SidebarPrefs }
 
 /** The settings wire face the preferences need (a subset of the plugin api). */
 export type SidebarSettingsClient = Pick<typeof api, 'settingsGet' | 'settingsUpdate'>
@@ -92,6 +118,11 @@ export function parsePrefs(value: unknown): SidebarPrefs {
     htmlViewerDefaultUnsafe: typeof record.htmlViewerDefaultUnsafe === 'boolean'
       ? record.htmlViewerDefaultUnsafe
       : SIDEBAR_PREFS_DEFAULTS.htmlViewerDefaultUnsafe,
+    clueSourcesEnabled: booleanMapOf(record.clueSourcesEnabled),
+    clueSourcesMentionEnabled: booleanMapOf(record.clueSourcesMentionEnabled),
+    cluePacksMentionEnabled: typeof record.cluePacksMentionEnabled === 'boolean'
+      ? record.cluePacksMentionEnabled
+      : SIDEBAR_PREFS_DEFAULTS.cluePacksMentionEnabled,
     tabsEnabled: booleanMapOf(record.tabsEnabled),
     viewersEnabled: booleanMapOf(record.viewersEnabled),
     pluginSettings: pluginSettingsMapOf(record.pluginSettings),
@@ -150,10 +181,49 @@ function pluginSettingsMapOf(value: unknown): Record<string, Record<string, unkn
     // with the settings page's revision bookkeeping.
     out[SIDECHAT_PREFS_ID] = {
       ...sidechat,
+      [SIDECHAT_ENGINE_SETTING]: parseSidechatEngine(sidechat[SIDECHAT_ENGINE_SETTING]),
       [SIDECHAT_SUBMIT_KEY_SETTING]: parseSidechatSubmitKey(sidechat[SIDECHAT_SUBMIT_KEY_SETTING]),
     }
   }
+  const clues = out[CLUE_PREFS_ID]
+  if (clues !== undefined && CLUE_WINDOW_SURFACE_SETTING in clues) {
+    out[CLUE_PREFS_ID] = {
+      ...clues,
+      [CLUE_WINDOW_SURFACE_SETTING]: parseClueWindowSurface(clues[CLUE_WINDOW_SURFACE_SETTING]),
+    }
+  }
   return out
+}
+
+/** Active clue window surface preference (updated by live store consumers; defaults to 'sidebar'). */
+let activeClueWindowSurface: ClueWindowSurface = 'sidebar'
+
+/** Read the configured clue window presentation from parsed preferences. */
+export function clueWindowSurfaceOf(prefs: SidebarPrefs): ClueWindowSurface {
+  return parseClueWindowSurface(prefs.pluginSettings[CLUE_PREFS_ID]?.[CLUE_WINDOW_SURFACE_SETTING])
+}
+
+/** Sync the live clue window surface preference for callers without direct store access. */
+export function syncClueWindowSurface(prefs: SidebarPrefs): ClueWindowSurface {
+  activeClueWindowSurface = clueWindowSurfaceOf(prefs)
+  return activeClueWindowSurface
+}
+
+/** Current preferred clue window surface ('sidebar' by default). */
+export function preferredClueWindowSurface(): ClueWindowSurface {
+  return activeClueWindowSurface
+}
+
+/**
+ * The engine backing a side conversation: the plugin's own continuable
+ * subagent threads (default) or the host's official fork flow. The value is a
+ * feature-scoped plugin-owned setting, so a document that never chose one
+ * reads the plugin's historic behavior.
+ * @param prefs - the parsed side card preferences.
+ * @returns the configured side-chat engine.
+ */
+export function sidechatEngineOf(prefs: SidebarPrefs): SidechatEngine {
+  return parseSidechatEngine(prefs.pluginSettings[SIDECHAT_PREFS_ID]?.[SIDECHAT_ENGINE_SETTING])
 }
 
 /**
@@ -165,6 +235,28 @@ function pluginSettingsMapOf(value: unknown): Record<string, Record<string, unkn
  */
 export function sidechatSubmitKeyOf(prefs: SidebarPrefs): SidechatSubmitKey {
   return parseSidechatSubmitKey(prefs.pluginSettings[SIDECHAT_PREFS_ID]?.[SIDECHAT_SUBMIT_KEY_SETTING])
+}
+
+/**
+ * The side-chat page mode: one shared native page (the default) or one page
+ * per thread. The value is the feature's own plugin-owned setting, so a
+ * document that never chose one reads the default.
+ * @param prefs - the parsed side card preferences.
+ * @returns the configured page mode.
+ */
+export function sidechatTabsModeOf(prefs: SidebarPrefs): SidechatTabsMode {
+  return parseSidechatTabsMode(prefs.pluginSettings[SIDECHAT_PREFS_ID]?.[SIDECHAT_TABS_SETTING])
+}
+
+/** Whether Better Sidebar covers the official Timeline tab body. */
+export function timelineTakeoverOf(prefs: SidebarPrefs): boolean {
+  return parseTimelineTakeover(prefs.pluginSettings[TIMELINE_PREFS_ID]?.[TIMELINE_TAKEOVER_SETTING])
+}
+
+/** Configured auto-fold level for completed Timeline tasks (`stage` | `leaf` | `none`). */
+export function timelineFoldLevelOf(prefs: SidebarPrefs): TimelineFoldLevel {
+  const bag = prefs.pluginSettings[TIMELINE_PREFS_ID]
+  return parseTimelineFoldLevel(bag?.[TIMELINE_FOLD_LEVEL_SETTING], bag?.[TIMELINE_AUTO_FOLD_DONE_SETTING])
 }
 
 /**
@@ -250,4 +342,47 @@ export async function loadBootDecision(settings: SidebarSettingsClient): Promise
   } catch {
     return { prefs: { ...SIDEBAR_PREFS_DEFAULTS }, suspended: false }
   }
+}
+
+/** The first-paint budget for the boot settings read. A cold start or a slow
+ *  host / LAN can push the route past this; the sidebar still mounts on the
+ *  defaults, and {@link awaitBootDecision} adopts the eventual answer. */
+const BOOT_DECISION_TIMEOUT_MS = 2000
+
+/**
+ * Resolve the boot decision within `timeoutMs`, and when the settings route
+ * misses that budget, keep watching the SAME read so its answer is still
+ * applied late. A timed-out boot must not strand the store on its defaults
+ * forever: the store's own `settings/document-updated` path fires on a
+ * DOCUMENT change, not on a late read, so a disabled third-party tab type
+ * would otherwise stay registered until the user toggled it (#1159).
+ *
+ * `loadBootDecision` never rejects (it falls back to the schema defaults), so
+ * only the late-resolving case needs a continuation. `onLate` runs at most
+ * once, and only when the timeout won the race — never after an in-time
+ * answer. The caller still owns its liveness / supersession checks (a
+ * disposed fiber, or a newer settings update that already applied).
+ * @param settings - the settings wire face (the plugin api by default).
+ * @param onLate - receives the answer that landed after the timeout.
+ * @param timeoutMs - the first-paint budget in milliseconds.
+ * @returns the in-time decision, or null when the timeout won the race.
+ */
+export async function awaitBootDecision(
+  settings: SidebarSettingsClient,
+  onLate: (decision: BootDecision) => void,
+  timeoutMs: number = BOOT_DECISION_TIMEOUT_MS,
+): Promise<BootDecision | null> {
+  const read = loadBootDecision(settings)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs)
+  })
+  const decision = await Promise.race([read, timeout])
+  clearTimeout(timer)
+  if (decision !== null) return decision
+  // The budget expired: the caller mounts on the defaults now, and this
+  // continuation adopts the same read's answer when it lands. No catch —
+  // loadBootDecision cannot reject.
+  void read.then(onLate)
+  return null
 }

@@ -13,7 +13,7 @@
  */
 import {
   IconClockOutlineRegular, IconCopyOutlineRegular, IconUserOutlineRegular, MarkdownText, writeClipboard,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { relativeTime, t } from '../locales.ts'
 import { markdownTextProps } from '../markdown-labels.tsx'
 import { IconButton } from '../ui/index.ts'
@@ -67,7 +67,7 @@ export function CommitDetails({ entry, remotes = new Set<string>(), slot }: Comm
     </div>
     <div className={css.metaRow}>
       <span className={css.metaGlyph} aria-hidden="true"><IconClockOutlineRegular size={12} /></span>
-      <span className={css.metaValue}>{relativeTime(entry.date)} · {entry.date}</span>
+      <time className={css.metaValue} dateTime={entry.date} title={relativeTime(entry.date)}>{entry.date}</time>
     </div>
     <div className={css.metaRow}>
       <code className={css.hashChip}>{entry.hashFull}</code>

@@ -11,8 +11,23 @@
  * outside `node_modules` and are transformed by default.
  */
 import { defineConfig } from 'vitest/config'
+import { fileURLToPath } from 'node:url'
+
+/** DSH 0.2.3-alpha.3 split every Client package into a host root entry and a
+ *  browser `/client` bundle. The bundle is a `window.__ModuleLoader__.load(...)`
+ *  chunk program, not an ESM module, so unit tests resolve the `/client`
+ *  specifier to the package's own TypeScript source instead (Vite transforms
+ *  it; production builds leave the specifier external for the DSH loader). */
+const hostClientSource = (name: string, entry: string): string =>
+  fileURLToPath(new URL(`./node_modules/@deepseek-ai/${name}/${entry}`, import.meta.url))
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      '@deepseek-ai/dsh-client-ui-primitives/client': hostClientSource('dsh-client-ui-primitives', 'src/client/index.ts'),
+      '@deepseek-ai/dsh-client-ui-slots/client': hostClientSource('dsh-client-ui-slots', 'src/client/index.ts'),
+    },
+  },
   test: {
     // Bridge Node's `localStorage` accessor to jsdom's store (see the file).
     setupFiles: ['tests/setup.ts'],
@@ -49,6 +64,8 @@ export default defineConfig({
       // Local dev worktrees (pnpm/DSH-style task branches) may carry stale
       // code against this checkout's node_modules — never collect them.
       '**/.worktrees/**',
+      // Local validation artifacts may include frozen baseline source/tests.
+      '**/.local/**',
       // Same hazard, different directory: the DSH worktree lanes keep their
       // checkouts under `.delta/`, which `.git/info/exclude` ignores but this
       // list is the only thing vitest reads. Left out, `pnpm test` collects
@@ -57,6 +74,11 @@ export default defineConfig({
       // Same for the agent worktree lanes (and the reason `pnpm lint` needs
       // the matching ignore): their spec copies would double-collect.
       '**/.agents/worktrees/**',
+      // A repo-local pnpm store (`.pnpm-store/`, gitignored) keeps whole
+      // project copies under `.pnpm-store/<version>/projects/<hash>/`; one
+      // `pnpm test` from the repo root otherwise collects those copies too
+      // and reports a second, stale test suite as ours.
+      '**/.pnpm-store/**',
       '**/node_modules/**',
       '**/dist/**',
       '**/cypress/**',

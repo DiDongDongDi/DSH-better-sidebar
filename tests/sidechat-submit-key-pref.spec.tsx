@@ -28,11 +28,13 @@ import { act } from 'react-dom/test-utils'
 import { createElement } from 'react'
 import { installSidechatHarness, type SidechatHarness } from './helpers/sidechat-view-harness.tsx'
 import { renderRoot, setupReactAct, type RenderedRoot } from './test-utils.ts'
-import { loadPrefs, sidechatSubmitKeyOf, type SidebarSettingsClient } from '../src/client/prefs.ts'
+import { loadPrefs, sidechatSubmitKeyOf, sidechatTabsModeOf, type SidebarSettingsClient } from '../src/client/prefs.ts'
 import {
   SIDEBAR_PREFS_DEFAULTS,
+  SIDECHAT_ENGINE_SETTING,
   SIDECHAT_PREFS_ID,
   SIDECHAT_SUBMIT_KEY_SETTING,
+  SIDECHAT_TABS_SETTING,
   parseSidechatSubmitKey,
   type SidebarPrefs,
 } from '../src/prefs-shared.ts'
@@ -64,7 +66,7 @@ describe('side-chat submit key — defaults and validation (prefs layer)', () =>
     expect(sidechatSubmitKeyOf(await loadPrefs(wire({})))).toBe('enter')
     // A blob that exists but carries no mode materializes the default.
     const prefs = await loadPrefs(wire({ pluginSettings: { sidechat: {} } }))
-    expect(prefs.pluginSettings.sidechat).toEqual({ submitKey: 'enter' })
+    expect(prefs.pluginSettings.sidechat).toEqual({ engine: 'subagent', submitKey: 'enter' })
     expect(sidechatSubmitKeyOf(prefs)).toBe('enter')
   })
 
@@ -98,10 +100,28 @@ describe('side-chat submit key — defaults and validation (prefs layer)', () =>
     expect(sidechatSubmitKeyOf(SIDEBAR_PREFS_DEFAULTS)).toBe('enter')
   })
 
+  it('validates the page mode and defaults to the shared page', async () => {
+    expect(sidechatTabsModeOf(SIDEBAR_PREFS_DEFAULTS)).toBe('single')
+    expect(sidechatTabsModeOf(await loadPrefs(wire({
+      pluginSettings: { sidechat: { tabs: 'multiple' } },
+    })))).toBe('multiple')
+    expect(sidechatTabsModeOf(await loadPrefs(wire({
+      pluginSettings: { sidechat: { tabs: 'not-a-mode' } },
+    })))).toBe('single')
+  })
+
   it('the settings page writes the same key the composer reads', () => {
     const rows = sidechatDescriptor().settings?.pluginToggles ?? []
-    expect(rows.map(row => row.key)).toEqual([SIDECHAT_SUBMIT_KEY_SETTING])
-    const row = rows[0]
+    // The engine row is declared between them and hidden itself on harness
+    // contexts without the host service registry (`when` -> false).
+    expect(rows.map(row => row.key)).toEqual([SIDECHAT_TABS_SETTING, SIDECHAT_ENGINE_SETTING, SIDECHAT_SUBMIT_KEY_SETTING])
+    const engine = rows.find(row => row.key === SIDECHAT_ENGINE_SETTING)
+    expect(engine?.when?.()).toBe(false)
+    expect((engine?.options ?? []).map(option => option.value)).toEqual(['subagent', 'official'])
+    const tabs = rows.find(row => row.key === SIDECHAT_TABS_SETTING)
+    expect(tabs?.type).toBe('select')
+    expect((tabs?.options ?? []).map(option => option.value)).toEqual(['single', 'multiple'])
+    const row = rows.find(row => row.key === SIDECHAT_SUBMIT_KEY_SETTING)
     if (row === undefined) throw new Error('the submit-key settings row is missing')
     expect(row.type).toBe('select')
     expect((row.options ?? []).map(option => option.value)).toEqual(['enter', 'mod-enter'])
@@ -113,7 +133,9 @@ describe('side-chat submit key — defaults and validation (prefs layer)', () =>
     const prefs = await loadPrefs(wire({ pluginSettings: { sidechat: { submitKey: 'mod-enter' } } }))
     const committed: unknown[] = []
     const view = renderRoot(createElement(FeatureSettingsRows, {
-      toggles: sidechatDescriptor().settings?.pluginToggles ?? [],
+      // Same live visibility rule the settings popup applies: the engine row
+      // stays hidden where the official plugin is absent.
+      toggles: (sidechatDescriptor().settings?.pluginToggles ?? []).filter(row => row.when?.() !== false),
       prefs,
       onToggle: () => {},
       onSelectValue: (_toggle, next) => { committed.push(next) },
@@ -121,9 +143,9 @@ describe('side-chat submit key — defaults and validation (prefs layer)', () =>
     }))
 
     // The closed control shows the STORED mode (not a hard-coded default) and
-    // advertises itself as a listbox the user can open.
-    const anchor = view.container.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')
-    if (anchor === null) throw new Error('the submit-key dropdown is missing')
+    // advertises the menu it opens. The page also carries the page-mode
+    // select, so address the submit control by its accessible label.
+    const anchor = selectRowAnchor(view.container, t('settingsSidechatSubmitKeyTitle'))
     expect(anchor.textContent).toContain(t('settingsSidechatSubmitModEnter'))
 
     // Opening it offers both modes; picking Enter commits the value the reader
@@ -160,8 +182,7 @@ describe('side-chat submit key — defaults and validation (prefs layer)', () =>
         onPluginWrite: () => {},
         onClose: () => {},
       }))
-      const anchor = view.container.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')
-      if (anchor === null) throw new Error('the submit-key dropdown is missing')
+      const anchor = selectRowAnchor(view.container, t('settingsSidechatSubmitKeyTitle'))
       const text = (anchor.textContent ?? '').trim()
       view.unmount()
       return text
@@ -173,6 +194,14 @@ describe('side-chat submit key — defaults and validation (prefs layer)', () =>
     })))).toBe(t('settingsSidechatSubmitModEnter'))
   })
 })
+
+/** Find one plugin row's select trigger by its title (the page now has two). */
+function selectRowAnchor(container: HTMLElement, title: string): HTMLButtonElement {
+  const anchor = [...container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')]
+    .find(button => button.getAttribute('aria-label') === title) ?? null
+  if (anchor === null) throw new Error('select row missing: ' + title)
+  return anchor
+}
 
 /** The thread rows the mounted view needs from the host's session list. */
 function listSnapshot(): SidebarSessionList {

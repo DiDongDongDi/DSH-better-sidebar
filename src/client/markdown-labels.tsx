@@ -24,8 +24,8 @@
  * it does in DSH's own chat.
  */
 import type { ComponentProps } from 'react'
-import { MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives'
+import { MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** The code-card chrome the plugin threads through its own props (e.g.
  *  MermaidMarkdownProps.codeLabels — the chunk contract carries the same
@@ -45,7 +45,7 @@ export interface MarkdownCopyLabels {
 type HostMarkdownLabels = ComponentProps<typeof MarkdownText>['labels']
 /**
  * How many distinct label sets the identity cache keeps. The plugin renders
- * one label set per locale revision (zh/en plus the better-locale override,
+ * one label set per locale revision (one per official host language,
  * and one per mounted view), so this is far above the real cardinality; the
  * bound only keeps a pathological caller from growing the map forever.
  */

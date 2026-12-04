@@ -49,11 +49,18 @@ test('read-only Git Graph renders merge history and filters without checkout', a
     const graph = page.locator('[data-git-graph]:visible')
     await expect(graph.getByText('Graph merge', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
     await expect(graph.getByText('Graph feature', { exact: true }).first()).toBeVisible()
+    // With a resizable stack the panes keep their minimum heights and the stack
+    // itself scrolls when the panel is short (a preview pane open at 1024×800).
+    // The invariant is therefore about the CLIPPED edge: the bottom-most visible
+    // pixel of the graph area is the footer's top edge, never a gap and never a
+    // paint over the footer. Tall panels simply have graph.bottom === footer.top.
     const expectGraphFillsHeight = async () => {
       await expect.poll(() => page.evaluate(() => {
         const graphBox = document.querySelector('[data-git-graph]')!.getBoundingClientRect()
+        const clip = document.querySelector('[data-git-scroll]')!.getBoundingClientRect()
         const footer = document.querySelector('[data-git-footer]')!.getBoundingClientRect()
-        return Math.abs(footer.top - graphBox.bottom)
+        // The scroller IS the clip; its bottom must meet the footer.
+        return Math.abs(footer.top - clip.bottom) + Math.abs(footer.top - Math.min(graphBox.bottom, clip.bottom))
       }), { message: 'the graph must use the available height above the footer' }).toBeLessThanOrEqual(1)
     }
     await page.setViewportSize({ width: 1440, height: 1400 })
@@ -78,6 +85,20 @@ test('read-only Git Graph renders merge history and filters without checkout', a
     const mergeRow = graph.locator('[data-graph-commit]', { hasText: 'Graph merge' }).first()
     await expect(mergeRow.getByText('main', { exact: true })).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('git-graph.png'), fullPage: true })
+    // #991: the pane's exit is ONE control on the tab row — the details tab
+    // used to have no close button at all, and the diff/content views carried
+    // theirs BELOW the strip. It now rides the strip row's right end on every
+    // tab, and clicking it closes the whole pane.
+    const paneRoot = page.locator('[class*="diffPane"]').first()
+    const tabRow = paneRoot.locator('[role="tablist"]').first().locator('..')
+    const closeButton = tabRow.getByRole('button', { name: 'Close preview', exact: true })
+    await expect(closeButton).toHaveCount(1)
+    await paneRoot.getByRole('tab', { name: 'Diff', exact: true }).click()
+    await expect(tabRow.getByRole('button', { name: 'Close preview', exact: true })).toHaveCount(1)
+    // …and it is the pane's ONLY one (no second X left in the diff head).
+    await expect(paneRoot.getByRole('button', { name: 'Close preview', exact: true })).toHaveCount(1)
+    await closeButton.click()
+    await expect(paneRoot).toHaveCount(0)
     const branchFilter = page.locator('[data-git-graph] select').filter({ has: page.locator('option[value="refs/heads/feature"]') })
     await branchFilter.selectOption('refs/heads/feature')
     await expect(graph.getByText('Graph merge', { exact: true })).toHaveCount(0)
@@ -118,13 +139,22 @@ test('read-only Git Graph renders merge history and filters without checkout', a
     await expect.poll(async () => graph.locator('[data-graph-commit]').first().getAttribute('data-graph-commit'))
       .not.toBe(topHash)
     await expect(graph.getByText('Graph base', { exact: true })).toBeVisible()
+    // The stack owns the height now: the 40 new rows scroll inside the changes
+    // pane, and the outer body never becomes the scroller again.
     const outer = page.locator('[data-git-scroll]')
-    expect(await outer.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
-    expect(await graph.evaluate(el => Math.round(el.getBoundingClientRect().height))).toBe(220)
-    await outer.evaluate(el => { el.scrollTop = el.scrollHeight })
+    expect(await outer.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true)
+    const listScroller = page.locator('[data-scm-section="changes"] [data-scm-changes]')
+    expect(await listScroller.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
+    // The graph keeps whatever its pane gives it (weight 1 of the open panes),
+    // which is a bounded window rather than the fixed 220px of the single-scroller layout.
+    const graphHeight = await graph.evaluate(el => Math.round(el.getBoundingClientRect().height))
+    expect(graphHeight).toBeGreaterThan(112)
+    await listScroller.evaluate(el => { el.scrollTop = el.scrollHeight })
     await expectGraphFillsHeight()
     await page.screenshot({ path: testInfo.outputPath('git-graph-long-changes.png'), fullPage: true })
-    await changes.locator(':scope > div > button[aria-expanded]').click()
+    // The section header is the plugin's shared disclosure (h3 > button), not
+    // the bare div > button the earlier hand-rolled header used.
+    await changes.locator('button[aria-expanded]').first().click()
     await expectGraphFillsHeight()
     expect(errors).toEqual([])
   } finally {

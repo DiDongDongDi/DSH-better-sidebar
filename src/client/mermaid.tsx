@@ -27,10 +27,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
-import { IconCopyOutlineRegular, MarkdownText, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconCopyOutlineRegular, MarkdownText, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { isDarkScheme, subscribeColorScheme } from './theme.ts'
 import { markdownTextProps } from './markdown-labels.tsx'
 import { t } from './locales.ts'
+import design from './ui/design.module.css'
 import { sanitizeSvg } from './mermaid-sanitize.ts'
 import { useViewportInsetTop } from './viewport-inset.ts'
 import type { MermaidMarkdownProps } from './mermaid-blocks.ts'
@@ -339,7 +340,7 @@ function MermaidZoomModal({ svg, onClose }: { svg: SVGSVGElement; onClose: () =>
   }, [zoom, reset, close])
 
   return createPortal(
-    <div className={css.mermaidModal} data-mermaid-modal ref={overlayRef}>
+    <div className={`${design.surface} ${css.mermaidModal}`} data-mermaid-modal role="dialog" aria-modal="true" aria-label={`Mermaid · ${t('preview')}`} ref={overlayRef}>
       <div
         className={css.mermaidModalToolbar}
         data-mermaid-toolbar

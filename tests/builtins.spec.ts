@@ -22,12 +22,15 @@ import './browser-globals.ts'
 
 import type { Context } from '../src/context-types.ts'
 import { api } from '../src/client/api.ts'
-import { createBetterSidebarService } from '../src/client/service.ts'
+import { createBetterSidebarService, isMultipleTab } from '../src/client/service.ts'
 import { planFsReadOutcome } from '../src/client/editor-load.ts'
 import { createSidebarStore } from '../src/client/state.ts'
 import { builtinTabs } from '../src/client/builtins/tabs.tsx'
 import { registerBuiltins } from '../src/client/builtins/index.ts'
 import { parkSidechatReopen } from '../src/client/SideChatView.tsx'
+import { terminalInstanceOf } from '../src/client/terminal-client.ts'
+import { orderGuideEntries } from '../src/client/native/guide-layout.ts'
+import { zh, en } from '../src/client/locales.ts'
 
 function setup(): { service: ReturnType<typeof createBetterSidebarService>; store: ReturnType<typeof createSidebarStore>; dispose: () => void } {
   const store = createSidebarStore()
@@ -37,10 +40,36 @@ function setup(): { service: ReturnType<typeof createBetterSidebarService>; stor
 }
 
 describe('built-in tab registrations', () => {
-  it('registers the 6 built-in tabs (the host owns the right-sidebar terminal and browser)', () => {
+  it('exchanges the default chat and host terminal positions without overriding saved order', () => {
     const { service } = setup()
+    // The host-owned New terminal guide is order 20; it is not terminal-bottom.
+    const entries = [
+      ...service.getTabs().filter(tab => !tab.hidden && !tab.bottomOnly)
+        .map(tab => ({ key: tab.id, order: tab.order ?? 100 })),
+      { key: 'terminal', order: 20 },
+    ].sort((a, b) => a.order - b.order)
+    expect(orderGuideEntries(entries, []).map(entry => entry.key))
+      .toEqual(['editor', 'sidechat', 'git', 'clues', 'subagent', 'terminal'])
+    const saved = ['editor', 'terminal', 'git', 'clues', 'subagent', 'sidechat']
+    expect(orderGuideEntries(entries, saved).map(entry => entry.key)).toEqual(saved)
+  })
+
+  it('describes the context hub directly and marks only Clues as beta', () => {
+    const { service } = setup()
+    expect((service.getTab('clues')!.title as () => string)()).toBe(en.clueTabTitle)
+    expect((service.getTab('clues')!.description as () => string)()).toBe('A context hub for local files, Feishu and GitHub')
+    expect((service.getTab('sidechat')!.title as () => string)()).toBe('Side Chat')
+    expect([zh.clueTabTitle, en.clueTabTitle]).toEqual(['线索收集(beta)', 'Clues (beta)'])
+    expect(zh.guideDescClues).toBe('本地文件、飞书与 GitHub 的上下文信息中心')
+    expect(zh.sideChat).toBe('侧边对话')
+  })
+
+  it('registers the 7 built-in tabs (the host owns the right-sidebar terminal and browser)', () => {
+    const { service } = setup()
+    // S9 adds the clue collection page: the pack library and the multi-source
+    // browser are one visible, single-instance native tab type.
     expect(service.getTabs().map(t => t.id).sort()).toEqual(
-      ['diff', 'editor', 'git', 'sidechat', 'subagent', 'terminal-bottom'],
+      ['clues', 'diff', 'editor', 'git', 'sidechat', 'subagent', 'terminal-bottom'],
     )
   })
 
@@ -136,11 +165,22 @@ describe('built-in tab registrations', () => {
     }
   })
 
-  it('the side chat tab sits between tasks and the removed terminal slot in the + menu', () => {
+  it('the side chat tab follows Files in the default menu', () => {
     const { service } = setup()
     const sidechat = service.getTab('sidechat')
-    expect(sidechat?.order).toBe(35)
+    expect(sidechat?.order).toBe(15)
     expect(sidechat?.hidden).not.toBe(true)
+  })
+
+  it('side chat page mode is dynamic and defaults to the shared page', () => {
+    const store = createSidebarStore()
+    const service = createBetterSidebarService(store)
+    const ctx = { get: (key: string) => key === 'betterSidebar' ? service : undefined } as unknown as Context
+    const descriptor = builtinTabs(ctx).find(tab => tab.id === 'sidechat')
+    if (descriptor === undefined) throw new Error('sidechat descriptor missing')
+    expect(isMultipleTab(descriptor)).toBe(false)
+    store.setPrefs({ ...store.getPrefs(), pluginSettings: { sidechat: { tabs: 'multiple' } } })
+    expect(isMultipleTab(descriptor)).toBe(true)
   })
 
   it('side chat mints one tab per thread (Codex-style multi-instance)', () => {
@@ -162,6 +202,36 @@ describe('built-in tab registrations', () => {
     expect(reopen?.tab.meta).toEqual({ threadId: 'session-t1' })
     expect(sidechat?.dedupeKey?.(reopen!.tab)).toBe('session-t1')
     expect(sidechat?.dedupeKey?.(first!.tab)).toBeUndefined()
+  })
+
+  it('mints Side Chat and terminal tab ids without crypto.randomUUID (#1166)', () => {
+    // A GUI served over plain http:// on a LAN address is an INSECURE context:
+    // `crypto` exists but `randomUUID` does not. The unguarded calls threw
+    // here, so the host left a dead <div data-slot-error> instead of a tab.
+    // getRandomValues is exempt from the secure-context restriction.
+    const realCrypto = globalThis.crypto
+    const insecure = {
+      getRandomValues: (array: Uint32Array) => realCrypto.getRandomValues(array),
+    }
+    vi.stubGlobal('crypto', insecure)
+    try {
+      const tabs = builtinTabs({} as Context)
+      const sidechat = tabs.find(tab => tab.id === 'sidechat')
+      const terminal = tabs.find(tab => tab.id === 'terminal-bottom')
+      const firstChat = sidechat?.createTab?.(undefined as never)
+      const secondChat = sidechat?.createTab?.(undefined as never)
+      expect(firstChat?.tab.id).toBeTruthy()
+      expect(firstChat?.tab.id).not.toBe(secondChat?.tab.id)
+      const firstShell = terminal?.createTab?.({} as never)
+      const secondShell = terminal?.createTab?.({} as never)
+      expect(firstShell?.tab.id).toBeTruthy()
+      expect(firstShell?.tab.id).not.toBe(secondShell?.tab.id)
+      const firstInstance = terminalInstanceOf(firstShell!.tab)
+      expect(firstInstance).toBeTruthy()
+      expect(firstInstance).not.toBe(terminalInstanceOf(secondShell!.tab))
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('the subagent tab declares its auto-open, view, folding, and jobs settings', () => {
@@ -239,7 +309,7 @@ describe('built-in tab registrations', () => {
   })
 })
 
-describe('side chat close archives the bound thread', () => {
+describe('side chat close releases the live agent without archiving the thread', () => {
   const scope = { sessionId: 'parent' }
 
   function bound(threadId: string) {
@@ -262,44 +332,34 @@ describe('side chat close archives the bound thread', () => {
 
   afterEach(() => { vi.restoreAllMocks() })
 
-  it('archives a bound thread with stopActivity, then disposes the live agent', async () => {
-    const order: string[] = []
-    let settle!: () => void
-    const gate = new Promise<void>(resolve => { settle = resolve })
-    const archiveSession = vi.fn(async (sessionId: string) => {
-      order.push(`archive:${sessionId}`)
-      await gate
-    })
-    const dispose = vi.spyOn(api, 'sidechatDispose').mockImplementation(async (childId) => {
-      order.push(`dispose:${childId}`)
-      return { accepted: true }
-    })
+  it('disposes the live agent and never archives the thread (#1265)', async () => {
+    // Archiving on close is what made a reopened side chat unable to send:
+    // every later prompt was accepted and then silently ended `blocked`, and
+    // the archive control is disabled for side threads because the UI cannot
+    // unarchive them (#949). Close now only releases the runtime; the session
+    // stays persisted so the panel can reattach and continue it.
+    const archiveSession = vi.fn(async () => {})
+    const dispose = vi.spyOn(api, 'sidechatDispose').mockResolvedValue({ accepted: true })
     sidechatClose(ctxWithArchive(archiveSession))?.(bound('child-1'), scope)
-    expect(archiveSession).toHaveBeenCalledWith('child-1', { stopActivity: true })
-    expect(dispose).not.toHaveBeenCalled()
-    settle()
     await vi.waitFor(() => {
-      expect(order).toEqual(['archive:child-1', 'dispose:child-1'])
+      expect(dispose).toHaveBeenCalledWith('child-1')
     })
+    expect(archiveSession).not.toHaveBeenCalled()
   })
 
-  it('still disposes when archive is unavailable or rejects, with no unhandled rejection', async () => {
+  it('swallows a dispose rejection and resolves when the workspace service throws', async () => {
     const rejections: unknown[] = []
     const onRejection = (reason: unknown): void => { rejections.push(reason) }
     process.on('unhandledRejection', onRejection)
-    const dispose = vi.spyOn(api, 'sidechatDispose').mockResolvedValue({ accepted: true })
+    const dispose = vi.spyOn(api, 'sidechatDispose').mockRejectedValue(new Error('dispose failed'))
     try {
-      sidechatClose(ctxWithArchive())?.(bound('child-missing'), scope)
       const throwing = {
         get: () => { throw new Error('no workspace service') },
       } as unknown as Context
       sidechatClose(throwing)?.(bound('child-throw'), scope)
-      const archiveSession = vi.fn(() => Promise.reject(new Error('archive failed')))
-      sidechatClose(ctxWithArchive(archiveSession))?.(bound('child-reject'), scope)
       await vi.waitFor(() => {
-        expect(dispose.mock.calls.map(call => call[0])).toEqual(['child-missing', 'child-throw', 'child-reject'])
+        expect(dispose).toHaveBeenCalledWith('child-throw')
       })
-      expect(archiveSession).toHaveBeenCalledWith('child-reject', { stopActivity: true })
       await new Promise(resolve => { setTimeout(resolve, 0) })
       expect(rejections).toEqual([])
     } finally {
@@ -307,7 +367,7 @@ describe('side chat close archives the bound thread', () => {
     }
   })
 
-  it('does not archive or dispose an unbound autoCreate tab', async () => {
+  it('neither dispatches nor releases an unbound autoCreate tab', async () => {
     const archiveSession = vi.fn(async () => {})
     const dispose = vi.spyOn(api, 'sidechatDispose').mockResolvedValue({ accepted: true })
     sidechatClose(ctxWithArchive(archiveSession))?.({

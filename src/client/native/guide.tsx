@@ -14,13 +14,15 @@ import {
   IconPlusOutlineRegular,
   IconSettingsOutlineRegular,
   Menu,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import clsx from 'clsx'
+import type { Context } from '../../context-types.ts'
 import type { SidebarPrefs } from '../../prefs-shared.ts'
 import type { HostShellCatalog } from '../terminal-client.ts'
 import type { SidebarStore } from '../state.ts'
 import type { BetterSidebarService } from '../service.ts'
 import { t } from '../locales.ts'
+import { sidechatUsesOfficialEngine, startSideConversation } from '../sidechat-official.tsx'
 import { mergeGuideEntries, type NativeGuideCatalog, type NativeGuideEntry } from './guide-catalog.ts'
 import { columnsForWidth, computeGuideLayout, orderGuideEntries } from './guide-layout.ts'
 import { GuideOrderDialog } from './guide-order.tsx'
@@ -43,6 +45,10 @@ interface GuideActions {
 export interface NativeGuideProps {
   /** Host-injected hook for the guide tab's own record. */
   useTabInfo?: () => { tab: { actions: GuideActions } } | undefined
+  /** The client context (the side-chat card routes by the engine setting). */
+  ctx?: Context
+  /** The session the guide belongs to (the official fork starts from it). */
+  sessionId?: string | undefined
   catalog: NativeGuideCatalog
   store: SidebarStore
   /** The plugin registry, so disabled types stay in the reorder inventory. */
@@ -53,6 +59,8 @@ export interface NativeGuideProps {
   onBrowsePlugins?: () => void
   /** Host "create your plugin" action, when the workspace can start a session. */
   onCreatePlugin?: () => void
+  /** Open the same Sidebar settings used elsewhere in the plugin. */
+  onOpenSettings?: () => void
 }
 
 /** The grid's inputs, extracted for direct rendering in tests. */
@@ -71,6 +79,8 @@ export interface GuideGridProps {
   onBrowsePlugins?: () => void
   /** Host "Create your plugin" action, when the workspace can start a session. */
   onCreatePlugin?: () => void
+  /** Open the same Sidebar settings used elsewhere in the plugin. */
+  onOpenSettings?: () => void
   shellMenu?: GuideShellMenu | undefined
 }
 
@@ -204,7 +214,7 @@ function GuideCard(props: {
 export function GuideGrid(props: GuideGridProps) {
   const {
     entries, prefs, width, onOpen, onSaveOrder, onToggleHidden, onSaveRows,
-    onBrowsePlugins, onCreatePlugin, shellMenu,
+    onBrowsePlugins, onCreatePlugin, onOpenSettings, shellMenu,
   } = props
   const inventory = props.inventory ?? entries
   const [orderOpen, setOrderOpen] = useState(false)
@@ -262,7 +272,8 @@ export function GuideGrid(props: GuideGridProps) {
     ...(layout.overflow.length === 0 ? [] : [{ type: 'separator' as const, id: 'overflow-separator' }]),
     ...hostActions,
     ...(hostActions.length === 0 ? [] : [{ type: 'separator' as const, id: 'actions-separator' }]),
-    { id: 'order', label: t('guideOrder'), icon: menuIcon(<IconSettingsOutlineRegular size={14} />) },
+    { id: 'order', label: t('guideOrder'), icon: menuIcon(<IconEllipsisOutlineRegular size={14} />) },
+    ...(onOpenSettings === undefined ? [] : [{ id: 'settings', label: t('clueSettingsWindowTitle'), icon: menuIcon(<IconSettingsOutlineRegular size={14} />) }]),
   ]
 
   /** The grid body; the More anchor is a card-sized Menu trigger. */
@@ -283,6 +294,10 @@ export function GuideGrid(props: GuideGridProps) {
         }
         if (id === 'create') {
           onCreatePlugin?.()
+          return
+        }
+        if (id === 'settings') {
+          onOpenSettings?.()
           return
         }
         if (id === 'order') {
@@ -365,7 +380,7 @@ function useGuideWidth(ref: { current: HTMLDivElement | null }): number {
 
 /** The chain component registered into the host's guide slot. */
 export function NativeGuide(props: NativeGuideProps) {
-  const { catalog, store, service, shellMenu, onBrowsePlugins, onCreatePlugin, useTabInfo } = props
+  const { catalog, store, service, shellMenu, onBrowsePlugins, onCreatePlugin, onOpenSettings, useTabInfo, ctx, sessionId } = props
   const entries = useSyncExternalStore(catalog.subscribe, catalog.getSnapshot, catalog.getSnapshot)
   const [descriptors, setDescriptors] = useState(() => service.getTabs())
   useEffect(() => service.subscribe(() => setDescriptors(service.getTabs())), [service])
@@ -386,6 +401,17 @@ export function NativeGuide(props: NativeGuideProps) {
 
   const open = (entry: NativeGuideEntry, params?: Record<string, unknown>): void => {
     if (actions === undefined) return
+    // The Side chat card follows the engine setting: with the official engine
+    // the plugin's own page would be the WRONG surface (its composer is the
+    // subagent one), so the card starts a host fork and opens the official tab.
+    if (entry.descriptorId === 'sidechat' && ctx !== undefined && sessionId !== undefined
+      && sidechatUsesOfficialEngine(ctx)) {
+      void startSideConversation(ctx, sessionId, '').catch((error: unknown) => {
+        console.error('[dsh-better-sidebar] official side chat failed to start:', error)
+      })
+      actions.close()
+      return
+    }
     actions.openTab(entry.kind, { replaceTab: true, ...(params === undefined ? {} : { params }) })
     actions.close()
   }
@@ -414,6 +440,7 @@ export function NativeGuide(props: NativeGuideProps) {
         onSaveRows={(next) => { saveGuideRows(store, next) }}
         onBrowsePlugins={onBrowsePlugins}
         onCreatePlugin={onCreatePlugin}
+        onOpenSettings={onOpenSettings}
         shellMenu={shellMenu}
       />
     </div>
