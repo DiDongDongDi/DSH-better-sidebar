@@ -1830,6 +1830,16 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
   cursor: pointer;
 }
 
+/* A checked task is still a normal Markdown list item in the host renderer,
+   so its text would otherwise look identical to an open task. Keep the
+   checkbox itself native while making the completed row visibly completed;
+   the semantic token follows both light and dark themes. */
+.editorMd :global(li.task-list-item:has(input[type='checkbox']:checked)) {
+  color: var(--dsw-alias-label-secondary);
+  text-decoration-line: line-through;
+  text-decoration-color: var(--dsw-alias-label-secondary);
+}
+
 /* The DSH CodeBlock banner is position:sticky (top:0, z-index:6) so a block
    keeps its copy action reachable inside a per-message scroll container —
    the right call in chat, where each block owns its scroll box. In the file
