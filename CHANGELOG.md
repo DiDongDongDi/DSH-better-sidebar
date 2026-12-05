@@ -2,6 +2,11 @@
 
 > 本文档收录 dsh-better-sidebar 的完整发布历史（最新版摘要见 [README](README_ZH.md)；同步发布于 [GitHub Releases](https://github.com/omdsh-dev/DSH-better-sidebar/releases)）。
 
+### v0.34.0-alpha.7
+
+- 🩹 **选区插入不再被引用块算错坐标**：插入主会话改为走宿主 `addReferences`，由宿主按实时投影放 chip。草稿里已有引用块、文件 chip 或斜杠命令时，宿主拒绝后不再用同一套手算坐标去插纯文本，草稿保持原样。
+  - 🧪 测试：`tests/conversation-draft.spec.ts`。
+
 ### v0.34.0-alpha.6
 
 - 🎨 **已完成任务更清晰**：Markdown 预览中勾选后的任务文字会自动添加删除线，并使用主题的次要文字颜色显示为灰淡色；未完成任务保持原样，浅色和深色主题都适用。

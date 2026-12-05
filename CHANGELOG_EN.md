@@ -4,6 +4,11 @@
 >
 > 📝 The Chinese [CHANGELOG](./CHANGELOG.md) is the authoritative, item-by-item record; this file carries the English summaries and has historically lagged behind it. Where the two disagree, the Chinese one is current.
 
+### v0.34.0-alpha.7
+
+- 🩹 **Selection insert no longer misses its coordinates on a quote**: inserting into the main composer now uses the host's `addReferences`, which places the chip from the live projection. When the draft already holds a quote, a file chip, or a slash command, a refusal is not retried through the same hand-folded span, so the draft stays as it was.
+  - 🧪 Tests: `tests/conversation-draft.spec.ts`.
+
 ### v0.34.0-alpha.6
 
 - 🎨 **Completed tasks are clearer**: checked task text in the Markdown preview now gets a strikethrough and uses the theme's secondary text color, while open tasks remain unchanged. The styling works in both light and dark themes.

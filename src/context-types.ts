@@ -731,12 +731,12 @@ export interface SidebarSessionInput {
       occurrences?: readonly SidebarSessionOccurrence[]
       /**
        * Admission phase. `claimed` means a command chip (`/goal`) heads the
-       * draft; `adjudicating`/`submitting` freeze every write. A command chip
+       * draft; `adjudicating`/`submitting`/`sending` freeze every write. A command chip
        * is NOT in `occurrences` (the host only collects reference chips), yet
        * it still collapses to one character in the detect projection — so a
        * span derived from `draft` is wrong whenever `phase === 'claimed'`.
        */
-      phase?: 'plain' | 'adjudicating' | 'claimed' | 'submitting'
+      phase?: 'plain' | 'adjudicating' | 'claimed' | 'submitting' | 'sending'
       /**
        * The claimed command's spelling with its trailing separator (`/goal `),
        * present exactly while `phase` is `claimed`/`submitting`. The host
@@ -753,6 +753,14 @@ export interface SidebarSessionInput {
     ref: SidebarReferenceInsert,
     span: { start: number; end: number; draftRev: number },
   ): boolean
+  /**
+   * Insert reference chips at the live caret (or the document end) using the
+   * host's own projection. Quote nodes, command chips, and reference chips
+   * are all one detect character there; a span folded only from `occurrences`
+   * overshoots once a quote is in the draft. Absent on hosts older than the
+   * 0.2.3 composer.
+   */
+  addReferences?(references: readonly SidebarReferenceInsert[]): boolean
   /** Replace the draft text — flattens every existing chip into its text. */
   setDraft(text: string): void
 }

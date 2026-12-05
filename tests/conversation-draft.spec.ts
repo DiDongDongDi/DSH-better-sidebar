@@ -134,9 +134,16 @@ function composerCtx(options: {
   draft?: string
   occurrences?: { offset: number; length: number }[]
   draftRev?: number
-  phase?: 'plain' | 'adjudicating' | 'claimed' | 'submitting'
+  phase?: 'plain' | 'adjudicating' | 'claimed' | 'submitting' | 'sending'
   /** Omit the `insertReference` facade (an older host without chip support). */
   withChipChannel?: boolean
+  /**
+   * Publish `addReferences` (DSH 0.2.3+). The host places the chip itself, so
+   * the span channel must stay idle.
+   */
+  withAddReferences?: boolean
+  /** Return false from `addReferences` (frozen phase, block, or a refused edit). */
+  acceptAddReferences?: boolean
   /** Return false from the facade to simulate the host refusing the insert. */
   accept?: boolean
   /** Apply the edit, then throw — the host's own update listeners failing. */
@@ -152,6 +159,7 @@ function composerCtx(options: {
   const setDrafts: string[] = []
   const emitted: { name: string; payload: unknown }[] = []
   const chipInserts: { ref: unknown; span: unknown }[] = []
+  const addedReferences: unknown[][] = []
   const input = {
     state: {
       getSnapshot: () => ({
@@ -174,6 +182,17 @@ function composerCtx(options: {
             return true
           },
         },
+    ...options.withAddReferences !== true
+      ? {}
+      : {
+          addReferences: (refs: unknown[]): boolean => {
+            addedReferences.push(refs)
+            if (options.acceptAddReferences === false) return false
+            bump()
+            if (options.throwAfterApply === true) throw new Error('host listener blew up')
+            return true
+          },
+        },
   }
   const actx = {
     emit: (name: string, payload: unknown): void => {
@@ -189,7 +208,7 @@ function composerCtx(options: {
         ? undefined
         : { input: { for: (): unknown => input } },
   } as unknown as Context
-  return { ctx, emitted, setDrafts, chipInserts }
+  return { ctx, emitted, setDrafts, chipInserts, addedReferences }
 }
 
 describe('clue selection provenance', () => {
@@ -365,6 +384,56 @@ describe('insertDraftReference', () => {
   })
 })
 
+describe('addReferences on a draft whose clipboard is longer than its detect text', () => {
+  // A quote node is one detect character and a long clipboard run, and the
+  // snapshot does not list it in `occurrences`. Folding only the reference
+  // chip therefore aims past the real document end.
+  const quote = '> a quoted paragraph the snapshot does not list'
+  const draft = `abdocs/a.md:12 ${quote}`
+  const occurrences = [{ offset: 2, length: 12 }]
+
+  it('asks the host to place the chip and leaves the hand-folded span idle', () => {
+    const folded = foldClipboardOffset(draft, occurrences, draft.length)
+    // Chip shrinks by 11; the quote's extra characters stay in the offset.
+    // The live detect end is 'ab' + chip + space + one quote placeholder.
+    expect(folded).toBe(draft.length - 11)
+    expect(folded).toBeGreaterThan(2 + 1 + 1 + 1)
+    const fake = composerCtx({ draft, occurrences, withAddReferences: true })
+    expect(insertReferenceOrText(fake.ctx, 's1', {
+      label: 'b.md:1',
+      text: '```b.md:1\nB\n```',
+    })).toBe(true)
+    expect(fake.addedReferences).toEqual([[{
+      source: 'reference',
+      ref: '```b.md:1\nB\n```',
+      label: 'b.md:1',
+      clipboardText: 'b.md:1',
+    }]])
+    expect(fake.chipInserts).toEqual([])
+    expect(fake.emitted).toEqual([])
+    expect(fake.setDrafts).toEqual([])
+  })
+
+  it('does not retry through a hand-folded span when the host refuses the chip', () => {
+    const fake = composerCtx({
+      draft, occurrences, withAddReferences: true, acceptAddReferences: false,
+    })
+    expect(insertReferenceOrText(fake.ctx, 's1', { label: 'b.md:1', text: 'B' })).toBe(false)
+    expect(fake.addedReferences).toHaveLength(1)
+    expect(fake.chipInserts).toEqual([])
+    expect(fake.emitted).toEqual([])
+    expect(fake.setDrafts).toEqual([])
+  })
+
+  it('appends plain text when the refused draft is chipless and still plain', () => {
+    const fake = composerCtx({ draft: 'hello', withAddReferences: true, acceptAddReferences: false })
+    expect(insertReferenceOrText(fake.ctx, 's1', { label: 'a', text: 'payload' })).toBe(true)
+    expect(fake.setDrafts).toEqual(['hello payload'])
+    expect(fake.chipInserts).toEqual([])
+    expect(fake.emitted).toEqual([])
+  })
+})
+
 describe('appendToDraft on a draft that already carries chips', () => {
   it('inserts through the span event instead of rebuilding the draft', () => {
     const fake = composerCtx({ draft: 'abdocs/a.md:12 cd', draftRev: 3, occurrences: [{ offset: 2, length: 12 }] })
@@ -402,7 +471,7 @@ describe('appendToDraft on a draft that already carries chips', () => {
     expect((fake.emitted[0]?.payload as { span: { start: number } }).span.start).toBe(2)
   })
 })
-it.each(['adjudicating', 'submitting'] as const)('refuses plain and reference writes while %s', phase => {
+it.each(['adjudicating', 'submitting', 'sending'] as const)('refuses plain and reference writes while %s', phase => {
   const fake = composerCtx({ draft: 'existing draft', phase })
   expect(appendToDraft(fake.ctx, 's1', 'new text')).toBe(false)
   expect(insertDraftReference(fake.ctx, 's1', { label: 'selection', text: 'selected text' })).toBe(false)

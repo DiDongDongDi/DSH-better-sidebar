@@ -5,19 +5,20 @@
  * through `ctx.get` (the inject-free read the app's own plugins use); a
  * missing service or scope degrades to a logged no-op, never a crash.
  *
- * Structured references (file chips, selection chips, and any append onto a
- * draft that already carries chips) go through the host's span channels
- * instead of plain draft text: `setDraft` rebuilds the document from a string
- * and flattens every chip. A reference chip mints through
- * `SidebarSessionInput.insertReference` (what the native `@` picker
- * calls); plain-text insertion onto a chipped draft has no facade method and
- * emits `slash/input-insert-text` directly. Plain `setDraft` is the fallback
- * for chipless drafts only.
+ * Structured references go through `SessionInput.addReferences` when the host
+ * publishes it (DSH 0.2.3+). That call places the chip from the live detect
+ * projection, which collapses quote nodes, command chips, and reference chips
+ * to one character each. The published snapshot does not list quotes, so a
+ * span folded only from `occurrences` lands past the document end and the host
+ * rejects it. Hosts without `addReferences` keep the span channel:
+ * `insertReference` for the chip, `slash/input-insert-text` for plain text on
+ * a draft that already has chips. `setDraft` rebuilds the document from a
+ * string and flattens every chip, so it is only the fallback for a chipless
+ * `plain` draft.
  *
- * Everything appends at the document end. The host composer is a Lexical
- * contenteditable and this face publishes no caret, so a mid-draft insert
- * would have to guess a position — see {@link appendOffset} for the one
- * coordinate it does derive.
+ * The span fallback still appends at the document end. The host composer is a
+ * Lexical contenteditable and that older face publishes no caret — see
+ * {@link appendOffset} for the one coordinate it derives.
  */
 import type {
   Context,
@@ -170,18 +171,62 @@ function appendOffset(snapshot: ReturnType<SidebarSessionInput['state']['getSnap
   return 1 + foldClipboardOffset(rest, offsetInRest, rest.length)
 }
 
+/** Admission phases in which the host composer rejects every draft edit. */
+function admissionFrozen(phase: string | undefined): boolean {
+  return phase === 'adjudicating' || phase === 'submitting' || phase === 'sending'
+}
+
+/** The session composer, or undefined when the scope or service is missing. */
+function inputOf(ctx: Context, sessionId: string): SidebarSessionInput | undefined {
+  const actx = ctx.sessions.scope(sessionId)
+  if (actx === undefined) return undefined
+  const conversation = ctx.get('conversation') as SidebarConversation | undefined
+  if (conversation === undefined) return undefined
+  return conversation.input.for(actx)
+}
+
 /**
- * Mint one reference chip through the host's own `insertReference` — the
- * same facade method the native `@` picker's event listener calls, so the
- * composer shows a compact chip while the model receives `reference.text`.
- * The host runs its own admission-phase and revision guards and reports
- * whether the edit applied.
+ * The chip payload shared by `addReferences` and the older span insert.
+ * `clipboardText` stays the compact label; the model text rides in `ref`.
+ */
+function chipOf(reference: PendingReference | SidebarReferenceInsert): SidebarReferenceInsert {
+  return {
+    source: reference.source ?? 'reference',
+    // A plain pending selection carries its payload in `text`; a plugin
+    // insert (which always has `ref`) keeps its own short reference id.
+    ref: reference.ref ?? ('text' in reference ? reference.text : reference.label),
+    label: reference.label,
+    // The built-in source's `ref` is a fenced block, not a path: leaving
+    // `appearance` unset on such a chip keeps the host from marking it
+    // openable (a click would feed that block to the file opener). A
+    // plugin-owned source answers its own clicks, so its chips may declare
+    // one.
+    ...reference.appearance === undefined ? {} : { appearance: reference.appearance },
+    clipboardText: reference.clipboardText ?? reference.label,
+  }
+}
+
+/**
+ * A draft `setDraft` can extend without flattening a chip or a slash command.
+ * A missing phase is the older host's writable draft.
+ */
+function plainChipless(snapshot: ReturnType<SidebarSessionInput['state']['getSnapshot']>): boolean {
+  const phase = snapshot.phase ?? 'plain'
+  return phase === 'plain' && (snapshot.occurrences ?? []).length === 0
+}
+
+/**
+ * Mint one reference chip. Hosts that publish `addReferences` place it from
+ * the live projection (quotes included). Older hosts mint through
+ * `insertReference` at the folded document end — the same facade method the
+ * native `@` picker calls — so the composer shows a compact chip while the
+ * model receives `reference.text`.
  *
  * The chip's `clipboardText` is the compact `label`, not the full payload —
  * see {@link PendingReference.clipboardText}.
  *
- * Returns false when the host refused the insert (stale revision, a frozen
- * submission phase, or no chip channel at all) so the caller can fall back.
+ * Returns false when the host refused the insert (a frozen submission phase,
+ * a blocked composer, or no chip channel at all) so the caller can fall back.
  */
 export function insertDraftReference(
   ctx: Context,
@@ -192,12 +237,16 @@ export function insertDraftReference(
   try {
     const actx = ctx.sessions.scope(sessionId)
     if (actx === undefined) return false
-    const conversation = ctx.get('conversation') as SidebarConversation | undefined
-    if (conversation === undefined) return false
-    const input = conversation.input.for(actx)
+    const input = inputOf(ctx, sessionId)
+    if (input === undefined) return false
     const snapshot = input.state.getSnapshot()
+    if (admissionFrozen(snapshot.phase)) return false
+    const chip = chipOf(reference)
+    if (typeof input.addReferences === 'function') {
+      before = snapshot.draftRev
+      return input.addReferences([chip])
+    }
     if (input.insertReference === undefined || snapshot.draftRev === undefined) return false
-    if (snapshot.phase === 'adjudicating' || snapshot.phase === 'submitting') return false
     // Only the chip write is a successful reference insertion. Reserving a
     // separator may change the revision but must not masquerade as a chip.
     // The public contenteditable face has no caret API; every insert uses
@@ -205,9 +254,9 @@ export function insertDraftReference(
     const at = appendOffset(snapshot)
     if (at === undefined) return false
     // The host's insertReference adds a space AFTER the chip but never before
-    // it (client.js:14758), so a chip appended to `hello` would read
-    // `hello[chip]`. Reserve the separator first through the same span
-    // channel — a stray trailing space is harmless if the chip then fails.
+    // it, so a chip appended to `hello` would read `hello[chip]`. Reserve the
+    // separator first through the same span channel — a stray trailing space
+    // is harmless if the chip then fails.
     let rev = snapshot.draftRev
     let start = at
     if (leadFor(snapshot.draft) !== '') {
@@ -222,20 +271,6 @@ export function insertDraftReference(
       start = at + 1
     }
     before = rev
-    const chip: SidebarReferenceInsert = {
-      source: reference.source ?? 'reference',
-      // A plain pending selection carries its payload in `text`; a plugin
-      // insert (which always has `ref`) keeps its own short reference id.
-      ref: reference.ref ?? ('text' in reference ? reference.text : reference.label),
-      label: reference.label,
-      // The built-in source's `ref` is a fenced block, not a path: leaving
-      // `appearance` unset on such a chip keeps the host from marking it
-      // openable (a click would feed that block to the file opener). A
-      // plugin-owned source answers its own clicks, so its chips may declare
-      // one.
-      ...reference.appearance === undefined ? {} : { appearance: reference.appearance },
-      clipboardText: reference.clipboardText ?? reference.label,
-    }
     return input.insertReference(chip, { draftRev: rev, start, end: start })
   } catch (error) {
     // The host may have applied the edit and THEN thrown from its own update
@@ -289,7 +324,7 @@ export function appendToDraft(ctx: Context, sessionId: string, text: string): bo
     }
     const input = conversation.input.for(actx)
     const snapshot = input.state.getSnapshot()
-    if (snapshot.phase === 'adjudicating' || snapshot.phase === 'submitting') return false
+    if (admissionFrozen(snapshot.phase)) return false
     before = snapshot.draftRev
     const draft = snapshot.draft
     const occurrences = snapshot.occurrences ?? []
@@ -334,13 +369,26 @@ export function appendToDraft(ctx: Context, sessionId: string, text: string): bo
  * host has no chip channel or refuses the insert. This is the ONE place the
  * fallback policy lives: the explorer's `@` button and the viewer selection
  * popup both come through here.
+ *
+ * A host that refused `addReferences` (frozen phase, a composer block, a
+ * session that cannot continue) must not then be handed a hand-folded span:
+ * that span is exactly what a quote makes the host reject, and `setDraft`
+ * would flatten chips that are already there. Plain text is appended only
+ * onto a chipless `plain` draft, or on a host that has no `addReferences`.
  */
 export function insertReferenceOrText(
   ctx: Context,
   sessionId: string,
   reference: PendingReference,
 ): boolean {
-  return insertDraftReference(ctx, sessionId, reference) || appendToDraft(ctx, sessionId, reference.text)
+  if (insertDraftReference(ctx, sessionId, reference)) return true
+  try {
+    const input = inputOf(ctx, sessionId)
+    if (typeof input?.addReferences === 'function' && !plainChipless(input.state.getSnapshot())) return false
+  } catch {
+    return false
+  }
+  return appendToDraft(ctx, sessionId, reference.text)
 }
 
 /**
