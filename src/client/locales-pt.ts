@@ -403,6 +403,7 @@ export const pt: Record<string, string> = {
   copy: 'Copiar',
   openEditor: 'Abrir editor',
   referenceFile: '@arquivo',
+  referenceTabInChat: 'Mencionar este arquivo no campo de entrada',
   addToConversation: 'Adicionar à conversa',
   quoteImageMarkdown: 'Citar o Markdown na conversa',
   quoteChip: 'Citação {where}',

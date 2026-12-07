@@ -412,6 +412,7 @@ export const fr: Record<string, string> = {
   copy: 'Copier',
   openEditor: 'Ouvrir l’éditeur',
   referenceFile: '@fichier',
+  referenceTabInChat: 'Mentionner ce fichier dans le champ de saisie',
   addToConversation: 'Ajouter à la discussion',
   quoteImageMarkdown: 'Citer le Markdown dans la discussion',
   quoteChip: 'Citation {where}',

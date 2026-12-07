@@ -2,6 +2,11 @@
 
 > 本文档收录 dsh-better-sidebar 的完整发布历史（最新版摘要见 [README](README_ZH.md)；同步发布于 [GitHub Releases](https://github.com/omdsh-dev/DSH-better-sidebar/releases)）。
 
+### v0.34.0-alpha.10
+
+- ✨ **标签页右键可以把当前文件 @ 进会话输入框**：右侧栏 tab 菜单在「关闭」一组下面多一行「在输入框中 @ 此文件」。点一下就把这个文件以和资源管理器 `@文件` 相同的 chip 写进当前会话的输入框，不用再手打 `@` 和文件名。没有关联文件的标签（终端、Git、侧边对话）不显示这一行。
+  - 🧪 测试：`tests/tab-menu-reference.spec.tsx`。
+
 ### v0.34.0-alpha.9
 
 - 🩹 **样式在重连后仍对得上类名**：CSS Modules 的类名以前按构建机上的绝对路径取哈希。pnpm 每次把 git 依赖解压到新的临时目录，同一份样式就会换一套类名；页面里还留着上一份 `<style>` 时，新类名全部落空。表现是编辑器顶栏挤成三行，Markdown 源码和预览叠在一起。现在类名按包内相对路径取哈希，并且重新执行 bundle 时会改写已有的 style 标签，不再跳过。

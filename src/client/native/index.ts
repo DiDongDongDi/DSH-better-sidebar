@@ -47,6 +47,7 @@ import {
   type NativeTabParams,
   type NativeTabRecords,
 } from './tab-adapter.tsx'
+import { TabReferenceMenuItem } from './tab-menu-reference.tsx'
 
 /**
  * Extensions DSH's own previews own, and this plugin therefore refuses.
@@ -422,6 +423,29 @@ export function registerNativeSurface(deps: NativeSurfaceDeps): () => void {
       return address !== undefined && address.scope === 'session' ? address.sessionId : undefined
     }
 
+    // The host tab menu's extra row: mention the open file in the composer.
+    // Registered once for the seat's life (not inside sync): a prefs pulse
+    // must not stack a second copy, and a tab that is not a file renders
+    // nothing from the row itself.
+    let disposeMenu: (() => void) | undefined
+    try {
+      disposeMenu = ctx.slots.inject('sidebar.right.tab.menu.item', () => {
+        try {
+          return ctx.slots.register({
+            name: 'sidebar.right.tab.menu.item',
+            id: 'dsh-better-sidebar:reference-file',
+            order: 200,
+            inject: (sessionId: string) => ({ ctx, records, sessionId }),
+          }, TabReferenceMenuItem)
+        } catch (error) {
+          if (!isInactiveContextError(error)) reportFailure?.('register tab reference menu', error)
+          return () => {}
+        }
+      })
+    } catch (error) {
+      if (!isInactiveContextError(error)) reportFailure?.('register tab reference menu', error)
+    }
+
     /**
      * Register the body + chip-title slots for one native implementation id.
      *
@@ -677,6 +701,7 @@ export function registerNativeSurface(deps: NativeSurfaceDeps): () => void {
       live.clear()
       for (const dispose of disposeSubscriptions.reverse()) disposeSafely(dispose, 'a native tab subscription')
       if (disposeClose !== undefined) disposeSafely(disposeClose, 'the editor close handler')
+      if (disposeMenu !== undefined) disposeSafely(disposeMenu, 'the tab reference menu')
       if (disposeGuide !== undefined) disposeSafely(disposeGuide, 'the start-page guide takeover')
     }
   })

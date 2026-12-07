@@ -416,6 +416,7 @@ export const ru: Record<string, string> = {
   copy: 'Копировать',
   openEditor: 'Открыть редактор',
   referenceFile: '@файл',
+  referenceTabInChat: 'Упомянуть этот файл в поле ввода',
   addToConversation: 'Добавить в диалог',
   quoteImageMarkdown: 'Цитировать Markdown в диалог',
   quoteChip: 'Цитата {where}',

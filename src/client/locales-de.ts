@@ -406,6 +406,7 @@ export const de: Record<string, string> = {
   copy: 'Kopieren',
   openEditor: 'Editor öffnen',
   referenceFile: '@Datei',
+  referenceTabInChat: 'Diese Datei im Eingabefeld erwähnen',
   addToConversation: 'Zur Unterhaltung hinzufügen',
   quoteImageMarkdown: 'Markdown in die Unterhaltung zitieren',
   quoteChip: 'Zitat {where}',

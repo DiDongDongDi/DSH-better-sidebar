@@ -105,6 +105,10 @@ If something fails, check the FAQ table in https://github.com/omdsh-dev/DSH-bett
 
 ## 🆕 Recent Updates
 
+**v0.34.0-alpha.10 — mention the open file from the tab menu**
+
+- **Right-click a tab to `@` its file**: the menu gains "Mention this file in the input", the same chip as the explorer's reference button.
+
 **v0.34.0-alpha.9 — editor styles survive a reconnect**
 
 - **Class names no longer follow the unpack directory**: the same stylesheet keeps its class names across installs, and an existing style tag is rewritten. This stops the header collapsing into three rows and the source sitting on top of the preview.

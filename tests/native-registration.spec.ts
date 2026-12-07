@@ -163,7 +163,9 @@ describe('native tab registration lifecycle', () => {
     })).not.toThrow()
     expect([...host.registry.registered.keys()], 'a failed registration leaves no type behind').toEqual([])
     // Each of them is reported through the visible channel, not swallowed.
-    expect(reports.phases.sort()).toEqual(['register editor', 'register files', 'register git'])
+    expect(reports.phases.sort()).toEqual([
+      'register editor', 'register files', 'register git', 'register tab reference menu',
+    ])
 
     // The context comes back (the reload's next activation): the same ids must
     // be registrable — no "already registered" from the orphan. The event log
@@ -241,6 +243,17 @@ describe('native tab registration lifecycle', () => {
     } finally {
       log.restore()
     }
+  })
+
+  it('registers one tab-menu reference row and releases it on teardown', () => {
+    const host = createHost()
+    const { store, service, records } = createPlugins()
+    const dispose = registerNativeSurface({ ctx: host.ctx as never, store, service, records })
+    expect(host.slotEvents.filter(event => event === 'register sidebar.right.tab.menu.item::')).toHaveLength(1)
+    store.setPrefs(store.getPrefs())
+    expect(host.slotEvents.filter(event => event === 'register sidebar.right.tab.menu.item::')).toHaveLength(1)
+    dispose()
+    expect(host.slotEvents.filter(event => event === 'release sidebar.right.tab.menu.item::')).toHaveLength(1)
   })
 })
 

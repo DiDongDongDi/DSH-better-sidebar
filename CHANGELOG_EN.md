@@ -4,6 +4,11 @@
 >
 > 📝 The Chinese [CHANGELOG](./CHANGELOG.md) is the authoritative, item-by-item record; this file carries the English summaries and has historically lagged behind it. Where the two disagree, the Chinese one is current.
 
+### v0.34.0-alpha.10
+
+- ✨ **A tab's context menu can mention its file in the composer**: the right-sidebar tab menu gains "Mention this file in the input" under the close actions. It inserts the same `@` chip as the explorer's reference button, so the filename does not have to be typed again. Tabs with no file (terminal, Git, side chat) do not show the row.
+  - 🧪 Tests: `tests/tab-menu-reference.spec.tsx`.
+
 ### v0.34.0-alpha.9
 
 - 🩹 **Styles keep matching after a reconnect**: CSS Module class names were hashed from the absolute path on the build machine. Every pnpm unpack of the git dependency used a new temp directory, so unchanged CSS shipped new class names; a page that still held the previous `<style>` tag then matched none of them. The editor header stacked into three rows, and the Markdown source sat on top of the preview. Class names now hash from the package-relative path, and re-executing the bundle rewrites the existing style tag instead of skipping it.
