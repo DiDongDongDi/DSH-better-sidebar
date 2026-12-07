@@ -254,7 +254,7 @@ describe('built-in tab registrations', () => {
     const { service } = setup()
     const toggles = service.getTab('editor')?.settings?.toggles ?? []
     // The workspace-fence switch is gone with the fence itself.
-    expect(toggles.map(t => t.key)).toEqual(['editorExplorer', 'explorerExclude'])
+    expect(toggles.map(t => t.key)).toEqual(['editorExplorer', 'editorAutoSave', 'explorerExclude'])
     expect(toggles[0]?.title).toBeDefined()
     expect(toggles[0]?.desc).toBeDefined()
     // The merged mode is an iconed select (merged vs separate), not a switch.
@@ -264,10 +264,14 @@ describe('built-in tab registrations', () => {
     expect(options.every(o => o.icon !== undefined && o.title !== undefined)).toBe(true)
     // The exclude list is a patterns row (editable string list): title/desc
     // plus the add-input placeholder the shared row renderer reads.
-    expect(toggles[1]?.type).toBe('patterns')
+    // Autosave is a plain switch, on by default (the schema default).
+    expect(toggles[1]?.type).toBeUndefined()
     expect(toggles[1]?.title).toBeDefined()
     expect(toggles[1]?.desc).toBeDefined()
-    expect(toggles[1]?.patternsPlaceholder).toBeDefined()
+    expect(toggles[2]?.type).toBe('patterns')
+    expect(toggles[2]?.title).toBeDefined()
+    expect(toggles[2]?.desc).toBeDefined()
+    expect(toggles[2]?.patternsPlaceholder).toBeDefined()
     // The open-with configuration (SSH host + custom editors) is the custom
     // panel rendered below the declarative rows.
     expect(service.getTab('editor')?.settings?.render).toBeDefined()

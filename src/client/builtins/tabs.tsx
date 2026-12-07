@@ -156,6 +156,10 @@ export function builtinTabs(ctx: Context): readonly TabDescriptor[] {
             },
           ],
         }, {
+          key: 'editorAutoSave',
+          title: () => t('editorAutoSave'),
+          desc: () => t('editorAutoSaveDesc'),
+        }, {
           key: 'explorerExclude',
           type: 'patterns',
           title: () => t('explorerExclude'),

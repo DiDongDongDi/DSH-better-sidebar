@@ -121,6 +121,8 @@ export const pt: Record<string, string> = {
   editor: 'Editor',
   editorExplorer: 'Comportamento de abertura de arquivos',
   editorExplorerDesc: 'Controla como os arquivos são abertos',
+  editorAutoSave: 'Salvamento automático',
+  editorAutoSaveDesc: 'Grava o arquivo em disco pouco depois de você parar de digitar. Se o arquivo mudou no disco, o salvamento para para não sobrescrever. Ctrl/Cmd+S continua salvando na hora',
   editorExplorerMerged: 'Mesclado',
   editorExplorerMergedDesc: 'Arquivos alternam no mesmo lugar na mesma janela; novas janelas começam com a árvore de arquivos aberta',
   editorExplorerSplit: 'Separado',

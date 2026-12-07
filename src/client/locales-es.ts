@@ -127,6 +127,8 @@ export const es: Record<string, string> = {
   editor: "Editor",
   editorExplorer: "Comportamiento al abrir archivos",
   editorExplorerDesc: "Controla cómo se abren los archivos",
+  editorAutoSave: "Guardado automático",
+  editorAutoSaveDesc: "Escribe el archivo en disco poco después de dejar de teclear. Si el archivo cambió en disco, el guardado se detiene para no sobrescribirlo. Ctrl/Cmd+S sigue guardando al momento",
   editorExplorerMerged: "Unificado",
   editorExplorerMergedDesc: "Los archivos se abren en el mismo sitio de la misma ventana; las ventanas nuevas empiezan con el árbol abierto",
   editorExplorerSplit: "Separado",

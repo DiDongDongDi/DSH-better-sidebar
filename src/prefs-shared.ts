@@ -87,6 +87,14 @@ export interface SidebarPrefs {
    */
   editorGitGutter: boolean
   /**
+   * Whether the text editor writes the file on its own after a short pause
+   * in typing (and immediately when leaving edit mode for a preview). On by
+   * default. A manual save (the toolbar button, Ctrl/Cmd+S) still writes at
+   * once. Autosave stops while the host is refusing the write because the
+   * file changed on disk (`fs-conflict`), so an outside edit is not overwritten.
+   */
+  editorAutoSave: boolean
+  /**
    * VS Code `files.exclude`-style glob patterns (the editor card's gear
    * popup manages the list): matched entries are REMOVED from the file tree
    * and the name search entirely — dot-prefixed rows otherwise render
@@ -384,6 +392,7 @@ export const SIDEBAR_PREFS_DEFAULTS: SidebarPrefs = {
   agentOpenTools: false,
   editorExplorer: false,
   editorGitGutter: true,
+  editorAutoSave: true,
   explorerExclude: [...EXPLORER_EXCLUDE_DEFAULTS],
   customCss: '',
   markdownImageDir: MARKDOWN_IMAGE_DIR_DEFAULT,

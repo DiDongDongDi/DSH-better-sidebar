@@ -98,6 +98,8 @@ describe('dsh-better-sidebar plugin export shape', () => {
     // The separate file-window mode is the default (each file opens its own
     // tab; the merged editor-explorer is opt-in).
     expect(resolved.editorExplorer).toBe(false)
+    // Editing writes itself after a short pause unless the user turns it off.
+    expect(resolved.editorAutoSave).toBe(true)
     // The workspace fence is GONE: `workspaceFence` is no longer a declared
     // schema field, so a resolved document does not carry it. A legacy stored
     // value passes through the OPEN object schema untouched (and is inert).

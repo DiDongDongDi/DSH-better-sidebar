@@ -111,6 +111,7 @@ export const PrefsSchema: z<SidebarPrefs> = z.object({
   agentOpenTools: z.boolean().default(false),
   editorExplorer: z.boolean().default(false),
   editorGitGutter: z.boolean().default(true),
+  editorAutoSave: z.boolean().default(true),
   explorerExclude: z.array(z.string()).default([...EXPLORER_EXCLUDE_DEFAULTS]),
   customCss: z.string(),
   markdownImageDir: z.string().default(MARKDOWN_IMAGE_DIR_DEFAULT),

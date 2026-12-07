@@ -4,6 +4,11 @@
 >
 > 📝 The Chinese [CHANGELOG](./CHANGELOG.md) is the authoritative, item-by-item record; this file carries the English summaries and has historically lagged behind it. Where the two disagree, the Chinese one is current.
 
+### v0.34.0-alpha.8
+
+- 💾 **The editor autosaves by default**: a short pause after typing (600ms) writes the file, and switching a Markdown / HTML / JSONL buffer back to preview writes immediately. The Files card in Side card settings has an "Auto save" switch to turn it off. Autosave pauses when the file changed on disk (`fs-conflict`) so an outside edit is not overwritten; Ctrl/Cmd+S and the save button still write at once. Undoing back to the saved text does not write again.
+  - 🧪 Tests: `tests/editor-autosave.spec.tsx`.
+
 ### v0.34.0-alpha.7
 
 - 🩹 **Selection insert no longer misses its coordinates on a quote**: inserting into the main composer now uses the host's `addReferences`, which places the chip from the live projection. When the draft already holds a quote, a file chip, or a slash command, a refusal is not retried through the same hand-folded span, so the draft stays as it was.

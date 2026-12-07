@@ -136,6 +136,8 @@ export const ja: Record<string, string> = {
   editor: 'エディター',
   editorExplorer: 'ファイルの開き方',
   editorExplorerDesc: 'ファイルを開く方法を制御',
+  editorAutoSave: '自動保存',
+  editorAutoSaveDesc: '入力が少し止まるとファイルをディスクに書き込みます。ディスク上のファイルが変更されている場合は上書きしないよう保存を停止します。Ctrl/Cmd+S ですぐに保存できます',
   editorExplorerMerged: '統合',
   editorExplorerMergedDesc: '同じウィンドウ内でファイルを切り替え。新しいウィンドウはファイルツューを展開した状態で開く',
   editorExplorerSplit: '個別',

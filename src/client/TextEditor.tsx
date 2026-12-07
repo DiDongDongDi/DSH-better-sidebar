@@ -1,7 +1,8 @@
 /**
  * The code/markdown file viewer: a CodeMirror 6 editor with line wrapping,
- * syntax highlighting (extension-keyed language), a dirty dot and Ctrl/Cmd+S
- * save, and a preview/edit toggle for markdown files. Registered as the
+ * syntax highlighting (extension-keyed language), a dirty dot, Ctrl/Cmd+S
+ * save, and — unless the side-card preference turns it off — a short-pause
+ * autosave. Markdown files also get a preview/edit toggle. Registered as the
  * `code` (catch-all) and `markdown` built-in viewers; the editor tab host
  * fetches the content through the fsRead strategy and passes it in props,
  * so this component never fetches or dispatches — it only edits.
@@ -68,6 +69,14 @@ import css from './sidebar.module.css'
 
 /** Previewable files (rendered output vs source editing). */
 type ViewMode = 'preview' | 'edit'
+
+/**
+ * How long the editor waits after the last keystroke before an enabled
+ * autosave writes. Short enough that leaving the keyboard feels immediate,
+ * long enough that a sentence is one write rather than one per character.
+ * A manual save cancels the pending timer and writes at once.
+ */
+export const EDITOR_AUTO_SAVE_DELAY_MS = 600
 
 /**
  * The popup's payload: the built-in reference chip #1052 already minted PLUS
@@ -195,6 +204,36 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
    *  effect and the view's unmount cleanup). */
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const savingRef = useRef(false)
+  /** Pending autosave debounce. Cleared by a manual save, a conflict, unmount,
+   *  and by the timer itself. */
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  /** Latest `save`, so the CodeMirror listener (built once per view) and the
+   *  debounce timer call the current closure. */
+  const saveRef = useRef<(origin?: 'manual' | 'auto') => void>(() => {})
+  /** Live preference. The listener must not re-subscribe on each keystroke. */
+  const autoSaveEnabledRef = useRef(true)
+  /** Live conflict flag, set synchronously in the save failure path so a
+   *  debounce already queued cannot fire another refused write. */
+  const conflictRef = useRef(false)
+  conflictRef.current = conflict
+  /** Drop a pending autosave. Safe to call when none is armed. */
+  const cancelAutoSave = (): void => {
+    if (autoSaveTimerRef.current === undefined) return
+    clearTimeout(autoSaveTimerRef.current)
+    autoSaveTimerRef.current = undefined
+  }
+  /** Arm (or re-arm) the pause-then-write timer. A no-op while autosave is
+   *  off or the conflict banner is up: those states must not keep hitting
+   *  a write the host is refusing. */
+  const scheduleAutoSave = (): void => {
+    if (!autoSaveEnabledRef.current || conflictRef.current) return
+    cancelAutoSave()
+    autoSaveTimerRef.current = setTimeout(() => {
+      autoSaveTimerRef.current = undefined
+      if (!autoSaveEnabledRef.current || conflictRef.current) return
+      saveRef.current('auto')
+    }, EDITOR_AUTO_SAVE_DELAY_MS)
+  }
   /** The mtime the draft is based on (`null` = the file did not exist yet).
    *  Seeded from the load, re-based whenever a fresh load reports a new mtime
    *  (a reload may return the SAME text — see the effect below), refreshed by
@@ -272,6 +311,28 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     useCallback(() => props.store.getSnapshot().prefs.editorGitGutter !== false, [props.store]),
   )
   const gitGutterEnabled = (viewerId === 'code' || viewerId === 'jsonl') && gitGutterPref
+  /** Pause-then-write. On unless the side-card preference says otherwise.
+   *  Read through the store so flipping the switch takes effect on the open
+   *  file, not on the next one. */
+  const autoSaveEnabled = useSyncExternalStore(
+    useCallback((callback: () => void) => props.store.subscribe(callback), [props.store]),
+    useCallback(() => props.store.getSnapshot().prefs.editorAutoSave !== false, [props.store]),
+    useCallback(() => props.store.getSnapshot().prefs.editorAutoSave !== false, [props.store]),
+  )
+  autoSaveEnabledRef.current = autoSaveEnabled
+  // Flipping the preference applies to the open document. Off drops a pending
+  // write; on arms one when the buffer is already dirty, so the reader does
+  // not have to type again to start saving.
+  useEffect(() => {
+    if (!autoSaveEnabled) {
+      cancelAutoSave()
+      return
+    }
+    if (dirtyRef.current && !conflictRef.current) scheduleAutoSave()
+    // The helpers only touch refs. Re-running on their identity would arm a
+    // fresh timer on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSaveEnabled])
   /** Bumped by every save: the uncommitted diff moved while the file's git
    *  status entry (which only tracks its XY code) did not. */
   const [gitRevision, setGitRevision] = useState(0)
@@ -490,6 +551,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
           if (update.docChanged && !applyingExternalRef.current) {
             setDirty(true)
             scheduleDraftBackup(scope.sessionId, path)
+            scheduleAutoSave()
           }
         }),
         keymap.of([
@@ -571,6 +633,9 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       // Re-persist the adopted draft from the live document: the entry must
       // not disappear just because the app quits before the next edit.
       scheduleDraftBackup(scope.sessionId, path)
+      // The restored bytes are not on disk yet. The same pause that follows
+      // a keystroke writes them, unless the preference is off.
+      scheduleAutoSave()
     }
     // Edit-mode scroll memory. The native sidebar re-seats a tab while it is
     // being saved (the chip's dirty mark, the change gutter), and a scroller
@@ -586,6 +651,11 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     scroller.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       scroller.removeEventListener('scroll', onScroll)
+      // A pending autosave belongs to this view. Drop it: a viewEpoch rebuild
+      // is the host replacing a dirty draft, and an in-place switch may be a
+      // confirmed discard. Either way a late write would put those bytes back.
+      // The durable backup flush below still keeps a real close recoverable.
+      cancelAutoSave()
       // The throttled entry may still be pending: write it while this view
       // (the only reader of its text) is still alive.
       flushDraftBackups()
@@ -878,6 +948,11 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   // mapped from the text anchored at the preview viewport top (or, failing a
   // unique text match, the proportional scroll position).
   useEffect(() => {
+    // Leaving the source for a rendered preview is a deliberate pause: write
+    // now instead of waiting out the keystroke timer. Code files keep
+    // `mode === 'preview'` with no toggle, and their dirty flag is false on
+    // mount, so this does not save a file the reader only opened.
+    if (mode === 'preview' && dirtyRef.current) saveRef.current('auto')
     selectionPopup.hide()
     if (mode !== 'edit') return
     const view = viewRef.current
@@ -943,13 +1018,30 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     setDraft(content !== undefined && sameDocument(live, content) ? null : live)
   }, [mode, content])
 
-  const save = (): void => {
+  const save = (origin: 'manual' | 'auto' = 'manual'): void => {
     const view = viewRef.current
     if (view === null || savingRef.current) return
+    // Autosave never fights a conflict banner or a turned-off preference.
+    // A manual save still goes through: the user asked, and the host's
+    // refusal is what raises the banner.
+    if (origin === 'auto' && (!autoSaveEnabledRef.current || conflictRef.current)) return
+    // This write owns the next request. Drop the pending debounce so it
+    // cannot land a second request for the same bytes.
+    cancelAutoSave()
     // The bytes this request writes: the same string becomes the baseline text
     // once the host accepts it (the draft may keep changing while in flight).
     const sentDoc = view.state.doc
     const text = sentDoc.toString()
+    // Undo back to the saved bytes is not a write. Clearing the dirty flag
+    // here is what lets a pause after undo drop the unsaved dot without
+    // touching disk. A manual save still writes, matching the toolbar button.
+    if (origin === 'auto' && savedTextRef.current !== null && sameDocument(text, savedTextRef.current)) {
+      setDraft(null)
+      setDirty(false)
+      setSaveState('idle')
+      clearDraftBackup(scope.sessionId, path)
+      return
+    }
     savingRef.current = true
     setSaveState('saving')
     // Optimistic concurrency: the draft was based on the bytes read at
@@ -967,6 +1059,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       // keep the old one, the next save just re-checks).
       if (typeof result.mtimeMs === 'number') mtimeRef.current = result.mtimeMs
       savedTextRef.current = text
+      conflictRef.current = false
       setConflict(false)
       // Keystrokes during the write are NOT the bytes on disk: keep the tab
       // dirty and its durable backup, or the next close/quit drops them.
@@ -977,6 +1070,9 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       if (live !== text) {
         setDraft(live)
         setSaveState('idle')
+        // The request carried an older document. Arm the pause again so the
+        // keystrokes that landed during the write reach disk on their own.
+        scheduleAutoSave()
       } else {
         // Keep the preview on the bytes just written until `content` catches
         // up. Clearing the draft here would paint the pre-save document for
@@ -999,6 +1095,10 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       // not raise B's conflict banner or mark B's save failed.
       if (viewRef.current !== view) return
       if (error instanceof SidebarApiError && error.code === 'fs-conflict') {
+        // Stop the debounce before the next render. A queued timer would
+        // otherwise send the same refused write again.
+        conflictRef.current = true
+        cancelAutoSave()
         setConflict(true)
         setSaveState('idle')
         return
@@ -1006,6 +1106,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       setSaveState('failed')
     })
   }
+  saveRef.current = save
 
   /**
    * Reveal the find panel. Shared by the viewer's own toolbar button and the
@@ -1067,7 +1168,10 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       }
       // Same bytes on disk as the last load/save: only the baseline moved.
       mtimeRef.current = result.mtimeMs ?? null
+      conflictRef.current = false
       setConflict(false)
+      // The draft that was blocked can go out now that the baseline matches.
+      scheduleAutoSave()
     }).catch(() => {
       // A failed probe must not swallow the user's explicit reload: the host
       // owns the error surface (unreadable file, dead session).

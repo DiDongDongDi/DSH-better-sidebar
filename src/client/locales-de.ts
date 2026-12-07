@@ -124,6 +124,8 @@ export const de: Record<string, string> = {
   editor: 'Editor',
   editorExplorer: 'Dateiöffnungsverhalten',
   editorExplorerDesc: 'Steuert, wie Dateien geöffnet werden',
+  editorAutoSave: 'Automatisch speichern',
+  editorAutoSaveDesc: 'Schreibt die Datei kurz nach einer Tipppause auf die Festplatte. Hat sich die Datei auf der Festplatte geändert, stoppt das Speichern, damit nichts überschrieben wird. Strg/Cmd+S speichert weiterhin sofort',
   editorExplorerMerged: 'Zusammengeführt',
   editorExplorerMergedDesc: 'Dateien wechseln im selben Fenster; neue Fenster starten mit geöffneter Baumansicht',
   editorExplorerSplit: 'Getrennt',

@@ -2,6 +2,11 @@
 
 > 本文档收录 dsh-better-sidebar 的完整发布历史（最新版摘要见 [README](README_ZH.md)；同步发布于 [GitHub Releases](https://github.com/omdsh-dev/DSH-better-sidebar/releases)）。
 
+### v0.34.0-alpha.8
+
+- 💾 **编辑器默认实时保存**：停止输入片刻（600ms）后自动写入磁盘，切回 Markdown / HTML / JSONL 预览时立即写入。侧边卡片设置里「文件」页的「实时保存」可关闭。磁盘上的文件已被改动时（`fs-conflict`）会暂停自动保存，避免覆盖；Ctrl/Cmd+S 与保存按钮仍立即写入。撤销回已保存内容不会再写一次盘。
+  - 🧪 测试：`tests/editor-autosave.spec.tsx`。
+
 ### v0.34.0-alpha.7
 
 - 🩹 **选区插入不再被引用块算错坐标**：插入主会话改为走宿主 `addReferences`，由宿主按实时投影放 chip。草稿里已有引用块、文件 chip 或斜杠命令时，宿主拒绝后不再用同一套手算坐标去插纯文本，草稿保持原样。

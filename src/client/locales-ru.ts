@@ -134,6 +134,8 @@ export const ru: Record<string, string> = {
   editor: 'Редактор',
   editorExplorer: 'Способ открытия файлов',
   editorExplorerDesc: 'Управление способом открытия файлов',
+  editorAutoSave: 'Автосохранение',
+  editorAutoSaveDesc: 'Записывает файл на диск вскоре после паузы в наборе. Если файл на диске изменился, сохранение останавливается, чтобы ничего не перезаписать. Ctrl/Cmd+S по-прежнему сохраняет сразу',
   editorExplorerMerged: 'Объединённый',
   editorExplorerMergedDesc: 'Файлы переключаются в том же окне; новые окна открываются с развёрнутым деревом',
   editorExplorerSplit: 'Раздельный',

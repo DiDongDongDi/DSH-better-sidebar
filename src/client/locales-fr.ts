@@ -130,6 +130,8 @@ export const fr: Record<string, string> = {
   editor: 'Éditeur',
   editorExplorer: 'Comportement d’ouverture des fichiers',
   editorExplorerDesc: 'Contrôle la façon dont les fichiers s’ouvrent',
+  editorAutoSave: 'Enregistrement automatique',
+  editorAutoSaveDesc: 'Écrit le fichier sur le disque peu après une pause de frappe. L’enregistrement s’arrête si le fichier a changé sur le disque, pour ne pas l’écraser. Ctrl/Cmd+S enregistre toujours immédiatement',
   editorExplorerMerged: 'Fusionné',
   editorExplorerMergedDesc: 'Les fichiers se remplacent dans la même fenêtre ; les nouvelles fenêtres ouvrent l’arborescence par défaut',
   editorExplorerSplit: 'Séparé',

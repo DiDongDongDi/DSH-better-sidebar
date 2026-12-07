@@ -107,6 +107,9 @@ export function parsePrefs(value: unknown): SidebarPrefs {
     editorGitGutter: typeof record.editorGitGutter === 'boolean'
       ? record.editorGitGutter
       : SIDEBAR_PREFS_DEFAULTS.editorGitGutter,
+    editorAutoSave: typeof record.editorAutoSave === 'boolean'
+      ? record.editorAutoSave
+      : SIDEBAR_PREFS_DEFAULTS.editorAutoSave,
     explorerExclude: stringArrayOf(record.explorerExclude),
     customCss: typeof record.customCss === 'string'
       ? record.customCss

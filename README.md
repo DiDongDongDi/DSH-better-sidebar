@@ -105,6 +105,10 @@ If something fails, check the FAQ table in https://github.com/omdsh-dev/DSH-bett
 
 ## 🆕 Recent Updates
 
+**v0.34.0-alpha.8 — the editor autosaves by default**
+
+- **A pause in typing writes the file**: about 600ms of quiet saves, and switching back to preview saves immediately. Turn it off under Settings → Side card → Files. Autosave pauses when the file has changed on disk, so an outside edit is not overwritten.
+
 **v0.34.0-alpha.5 — task checkboxes in the Markdown preview toggle and save**
 
 - **`- [ ]` / `- [x]` in the preview can be clicked**: one click flips that bracket in the source and saves. Examples in frontmatter and code fences are not checkboxes; if the rendered boxes do not match the source, they stay disabled.
