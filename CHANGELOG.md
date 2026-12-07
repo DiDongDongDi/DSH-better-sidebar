@@ -2,6 +2,11 @@
 
 > 本文档收录 dsh-better-sidebar 的完整发布历史（最新版摘要见 [README](README_ZH.md)；同步发布于 [GitHub Releases](https://github.com/omdsh-dev/DSH-better-sidebar/releases)）。
 
+### v0.34.0-alpha.9
+
+- 🩹 **样式在重连后仍对得上类名**：CSS Modules 的类名以前按构建机上的绝对路径取哈希。pnpm 每次把 git 依赖解压到新的临时目录，同一份样式就会换一套类名；页面里还留着上一份 `<style>` 时，新类名全部落空。表现是编辑器顶栏挤成三行，Markdown 源码和预览叠在一起。现在类名按包内相对路径取哈希，并且重新执行 bundle 时会改写已有的 style 标签，不再跳过。
+  - 🧪 测试：`tests/css-composition.spec.ts`。
+
 ### v0.34.0-alpha.8
 
 - 💾 **编辑器默认实时保存**：停止输入片刻（600ms）后自动写入磁盘，切回 Markdown / HTML / JSONL 预览时立即写入。侧边卡片设置里「文件」页的「实时保存」可关闭。磁盘上的文件已被改动时（`fs-conflict`）会暂停自动保存，避免覆盖；Ctrl/Cmd+S 与保存按钮仍立即写入。撤销回已保存内容不会再写一次盘。

@@ -105,6 +105,10 @@ If something fails, check the FAQ table in https://github.com/omdsh-dev/DSH-bett
 
 ## 🆕 Recent Updates
 
+**v0.34.0-alpha.9 — editor styles survive a reconnect**
+
+- **Class names no longer follow the unpack directory**: the same stylesheet keeps its class names across installs, and an existing style tag is rewritten. This stops the header collapsing into three rows and the source sitting on top of the preview.
+
 **v0.34.0-alpha.8 — the editor autosaves by default**
 
 - **A pause in typing writes the file**: about 600ms of quiet saves, and switching back to preview saves immediately. Turn it off under Settings → Side card → Files. Autosave pauses when the file has changed on disk, so an outside edit is not overwritten.

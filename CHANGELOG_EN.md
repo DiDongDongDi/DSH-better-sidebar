@@ -4,6 +4,11 @@
 >
 > 📝 The Chinese [CHANGELOG](./CHANGELOG.md) is the authoritative, item-by-item record; this file carries the English summaries and has historically lagged behind it. Where the two disagree, the Chinese one is current.
 
+### v0.34.0-alpha.9
+
+- 🩹 **Styles keep matching after a reconnect**: CSS Module class names were hashed from the absolute path on the build machine. Every pnpm unpack of the git dependency used a new temp directory, so unchanged CSS shipped new class names; a page that still held the previous `<style>` tag then matched none of them. The editor header stacked into three rows, and the Markdown source sat on top of the preview. Class names now hash from the package-relative path, and re-executing the bundle rewrites the existing style tag instead of skipping it.
+  - 🧪 Tests: `tests/css-composition.spec.ts`.
+
 ### v0.34.0-alpha.8
 
 - 💾 **The editor autosaves by default**: a short pause after typing (600ms) writes the file, and switching a Markdown / HTML / JSONL buffer back to preview writes immediately. The Files card in Side card settings has an "Auto save" switch to turn it off. Autosave pauses when the file changed on disk (`fs-conflict`) so an outside edit is not overwritten; Ctrl/Cmd+S and the save button still write at once. Undoing back to the saved text does not write again.

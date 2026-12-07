@@ -95,18 +95,42 @@ const CSS_VIRTUAL_SUFFIX = '.mjs'
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('.', import.meta.url))
 
+/**
+ * Filename lightningcss hashes into `[hash]_[local]`.
+ *
+ * The hash is a function of this string, not of the stylesheet text. Passing
+ * the absolute path makes every `pnpm` prepare (the git dependency is
+ * unpacked into a fresh temp directory) mint new class names for unchanged
+ * CSS. A page that still holds the previous `<style data-plugin-css>` tag
+ * then matches none of them: the editor header stops laying out as a row,
+ * and preview no longer hides the source.
+ *
+ * Files inside this package therefore use a package-relative path, which is
+ * the same in a checkout and in the temp unpack. Files outside (a fixture)
+ * keep their own path so two different stylesheets cannot share a hash.
+ */
+export function cssModuleFilename(fileId: string, packageRoot: string = REPOSITORY_ROOT): string {
+  const relativePath = relative(packageRoot, fileId).split(sep).join('/')
+  if (relativePath.startsWith('..') || relativePath === '') return fileId.split(sep).join('/')
+  return relativePath
+}
+
 /** The style-injection prologue shared by module css and plain css loads. */
 function injectTag(pluginId: string, fileId: string, cssText: string): string {
   const tagId = `${pluginId}/${basename(fileId)}`
   return [
     `const css = ${JSON.stringify(cssText)};`,
     `const tagId = ${JSON.stringify(tagId)};`,
-    `if (typeof document !== 'undefined' && document.querySelector('style[data-plugin-css=' + JSON.stringify(tagId) + ']') === null) {`,
-    `  const tag = document.createElement('style');`,
-    `  tag.dataset.plugin = ${JSON.stringify(pluginId)};`,
-    `  tag.dataset.pluginCss = tagId;`,
-    `  tag.textContent = css;`,
-    `  document.head.appendChild(tag);`,
+    `if (typeof document !== 'undefined') {`,
+    `  const selector = 'style[data-plugin-css=' + JSON.stringify(tagId) + ']';`,
+    `  let tag = document.querySelector(selector);`,
+    `  if (tag === null) {`,
+    `    tag = document.createElement('style');`,
+    `    tag.dataset.plugin = ${JSON.stringify(pluginId)};`,
+    `    tag.dataset.pluginCss = tagId;`,
+    `    document.head.appendChild(tag);`,
+    `  }`,
+    `  if (tag.textContent !== css) tag.textContent = css;`,
     `}`,
   ].join('\n')
 }
@@ -346,7 +370,7 @@ function makeCssPlugin(pluginId: string): BuildPlugin {
       // (xterm's stylesheet) is inlined verbatim.
       if (fileId.endsWith('.module.css')) {
         const { code, exports: cssExports } = transform({
-          filename: fileId,
+          filename: cssModuleFilename(fileId),
           code: source,
           cssModules: { pattern: `[hash]_[local]` },
           minify: true,

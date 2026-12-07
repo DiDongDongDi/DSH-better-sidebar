@@ -7,7 +7,22 @@ import { expect, it } from 'vitest'
 import { build } from 'tsdown'
 import { createRequire } from 'node:module'
 const { JSDOM } = createRequire(import.meta.url)('jsdom') as { JSDOM: new (html: string) => { window: Window } }
-import configs from '../tsdown.config.ts'
+import { transform } from 'lightningcss'
+import configs, { cssModuleFilename } from '../tsdown.config.ts'
+
+it('hashes css modules from the package-relative path, so a new unpack keeps the class names', () => {
+  expect(cssModuleFilename('/tmp/unpack-a/src/client/sidebar.module.css', '/tmp/unpack-a'))
+    .toBe('src/client/sidebar.module.css')
+  expect(cssModuleFilename('/tmp/unpack-b/src/client/sidebar.module.css', '/tmp/unpack-b'))
+    .toBe('src/client/sidebar.module.css')
+  const code = Buffer.from('.editorHeader { display: flex; }')
+  const options = { code, cssModules: { pattern: '[hash]_[local]' as const }, minify: true }
+  const stable = transform({ ...options, filename: 'src/client/sidebar.module.css' }).exports!.editorHeader!.name
+  const again = transform({ ...options, filename: 'src/client/sidebar.module.css' }).exports!.editorHeader!.name
+  const absolute = transform({ ...options, filename: '/tmp/unpack-a/src/client/sidebar.module.css' }).exports!.editorHeader!.name
+  expect(again).toBe(stable)
+  expect(absolute).not.toBe(stable)
+})
 
 it('emits local, global and transitive cross-file composition with dependency styles', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'sidebar-css-composition-'))
@@ -37,6 +52,15 @@ it('emits local, global and transitive cross-file composition with dependency st
     expect(style.backgroundColor).toBe('rgb(12, 34, 56)')
     const injected = [...document.querySelectorAll<HTMLStyleElement>('style[data-plugin]')]
     expect(injected.map(node => node.dataset.pluginCss?.split('/').at(-1))).toEqual(['base.module.css', 'middle.module.css', 'action.module.css'])
+    // A reconnect re-executes the bundle in the same document. The existing
+    // tag must be rewritten, not left holding the previous build's CSS, and
+    // a second tag must not be added.
+    const stale = injected[0]!
+    stale.textContent = 'STALE'
+    runInNewContext(await readFile(join(directory, 'dist', output), 'utf8'), context)
+    expect(document.querySelectorAll('style[data-plugin]')).toHaveLength(injected.length)
+    expect(stale.textContent).not.toBe('STALE')
+    expect(stale.textContent).toContain('border')
     button.remove()
     injected.forEach(node => { node.remove() })
   } finally {
