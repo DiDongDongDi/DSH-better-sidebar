@@ -33,6 +33,7 @@ import { api, htmlUrl, SidebarApiError } from './api.ts'
 import { hostHttpBase } from './desktop-env.ts'
 import { markdownPreviewSource } from './markdown-frontmatter.ts'
 import { markdownTaskMarkers } from './markdown-task.ts'
+import { indentMarkdownList, outdentMarkdownList } from './markdown-list.ts'
 import { createMarkdownPathImages } from './markdown-images.ts'
 import { rewriteObsidianImageEmbeds } from './markdown-obsidian.ts'
 import { rewriteLocalMarkdownLinks } from './markdown-navigation.ts'
@@ -560,6 +561,16 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
             preventDefault: true,
             run: () => { save(); return true },
           },
+          // Markdown lists: Tab nests the item (a numbered marker needs more
+          // than tabSize columns or CommonMark keeps it a sibling). A
+          // paragraph returns false so Tab can still leave the editor.
+          // `stopPropagation` only applies once the command accepts the key.
+          ...(markdown ? [{
+            key: 'Tab',
+            stopPropagation: true,
+            run: indentMarkdownList,
+            shift: outdentMarkdownList,
+          }] : []),
           ...defaultKeymap,
           ...historyKeymap,
         ]),

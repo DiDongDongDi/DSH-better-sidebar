@@ -105,6 +105,10 @@ If something fails, check the FAQ table in https://github.com/omdsh-dev/DSH-bett
 
 ## 🆕 Recent Updates
 
+**v0.34.0-alpha.11 — Tab indents a markdown list**
+
+- **Tab nests the item**: on a `1. ` line, Tab indents it and numbers it for the new level; Shift+Tab outdents. Bullets and task items do the same.
+
 **v0.34.0-alpha.10 — mention the open file from the tab menu**
 
 - **Right-click a tab to `@` its file**: the menu gains "Mention this file in the input", the same chip as the explorer's reference button.

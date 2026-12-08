@@ -2,6 +2,11 @@
 
 > 本文档收录 dsh-better-sidebar 的完整发布历史（最新版摘要见 [README](README_ZH.md)；同步发布于 [GitHub Releases](https://github.com/omdsh-dev/DSH-better-sidebar/releases)）。
 
+### v0.34.0-alpha.11
+
+- ⌨️ **Markdown 源码里 Tab 可以缩进列表**：在 `1. ` / `- ` / `- [ ]` 条目上按 Tab，这一条连同它的子条目缩进一层。有序列表按标记宽度缩进（`1. ` 是 3 列，两格空格在 CommonMark 里仍然是同级），序号改成新层级的下一个号，原来那一层连续的序号把空缺补上。Shift+Tab 退出一层。普通段落、代码块和前言不吃掉 Tab，焦点还能离开编辑器。
+  - 🧪 测试：`tests/markdown-list.spec.ts`。
+
 ### v0.34.0-alpha.10
 
 - ✨ **标签页右键可以把当前文件 @ 进会话输入框**：右侧栏 tab 菜单在「关闭」一组下面多一行「在输入框中 @ 此文件」。点一下就把这个文件以和资源管理器 `@文件` 相同的 chip 写进当前会话的输入框，不用再手打 `@` 和文件名。没有关联文件的标签（终端、Git、侧边对话）不显示这一行。

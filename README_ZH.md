@@ -105,6 +105,10 @@ dsh plugin --profile web add dsh-better-sidebar@latest
 
 ## 🆕 最近更新
 
+**v0.34.0-alpha.11 — Markdown 列表可以用 Tab 缩进**
+
+- **Tab 缩进序号**：在 `1. ` 上按 Tab，条目缩进一层并排成下一层的序号；Shift+Tab 退出一层。`- ` 和任务列表同样适用。
+
 **v0.34.0-alpha.10 — 标签页右键 @ 当前文件**
 
 - **右键标签页，把文件写进输入框**：菜单里多一行「在输入框中 @ 此文件」，和资源管理器的 `@文件` 一样插入 chip。

@@ -4,6 +4,11 @@
 >
 > 📝 The Chinese [CHANGELOG](./CHANGELOG.md) is the authoritative, item-by-item record; this file carries the English summaries and has historically lagged behind it. Where the two disagree, the Chinese one is current.
 
+### v0.34.0-alpha.11
+
+- ⌨️ **Tab indents a markdown list item**: on a `1. ` / `- ` / `- [ ]` line, Tab indents that item and its children by one level. Ordered items use the marker width (`1. ` is 3 columns — two spaces stay a sibling in CommonMark), take the next number at the new level, and the contiguous run they left closes the gap. Shift+Tab outdents one level. Paragraphs, fenced code and frontmatter do not consume Tab, so focus can still leave the editor.
+  - 🧪 Tests: `tests/markdown-list.spec.ts`.
+
 ### v0.34.0-alpha.10
 
 - ✨ **A tab's context menu can mention its file in the composer**: the right-sidebar tab menu gains "Mention this file in the input" under the close actions. It inserts the same `@` chip as the explorer's reference button, so the filename does not have to be typed again. Tabs with no file (terminal, Git, side chat) do not show the row.
