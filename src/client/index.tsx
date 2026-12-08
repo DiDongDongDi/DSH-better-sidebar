@@ -597,12 +597,27 @@ export function apply(ctx: Context): void {
             excalidrawEdit: async (image) => {
               const target = excalidrawEditTarget(image.src, sidebarStore.getSnapshot().sessionId)
               if (target === null) return null
-              // `excalidraw` is dsh-excalidraw-canvas's native tab kind.
-              // A plain image must not gain an edit button unless that
-              // plugin is loaded and the source scene exists beside it.
+              // `excalidraw` is dsh-excalidraw-canvas's native tab kind. The
+              // plugin also registers a better-sidebar file viewer, which is
+              // the path used when the native tab registry is unavailable or
+              // ranks the editor first.
               const root = addressBaseOf(ctx, target.sessionId) ?? target.cwd
               const address = fileAddressFor(target.sessionId, root, 'probe.excalidraw')
-              if (claimingNativeKind(ctx, address) !== 'excalidraw') return null
+              const nativeClaim = claimingNativeKind(ctx, address) === 'excalidraw'
+              let fileViewerClaim = false
+              try {
+                const betterSidebar = ctx.get('betterSidebar') as {
+                  getFileViewers?: () => readonly { id: string; exts?: readonly string[] }[]
+                  isViewerEnabled?: (id: string) => boolean
+                } | undefined
+                fileViewerClaim = betterSidebar?.getFileViewers?.().some((viewer) => {
+                  const matches = viewer.exts?.some((ext) => ext.replace(/^\./, '').toLowerCase() === 'excalidraw') === true
+                  return matches && (betterSidebar.isViewerEnabled?.(viewer.id) ?? true)
+                }) === true
+              } catch {
+                fileViewerClaim = false
+              }
+              if (!nativeClaim && !fileViewerClaim) return null
               if (!await excalidrawSiblingExists(target.probeUrl)) return null
               return {
                 label: t('imagePreviewEditExcalidraw'),
