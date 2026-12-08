@@ -183,10 +183,13 @@ function isDecorativeIcon(image: HTMLImageElement): boolean {
 }
 
 /** An edit jump the preview can offer beside zoom, once it has been resolved. */
-export interface DrawioEditAction {
+export interface ImageEditAction {
   label: string
   run: () => void
 }
+
+/** @deprecated Kept for the existing draw.io integration and tests. */
+export type DrawioEditAction = ImageEditAction
 
 export interface ImagePreviewOptions {
   /** Document the overlay belongs to (injectable for specs). */
@@ -201,6 +204,11 @@ export interface ImagePreviewOptions {
    * Resolved after the overlay is up, so the probe never delays the picture.
    */
   drawioEdit?: (target: ImagePreviewTarget) => Promise<DrawioEditAction | null>
+  /**
+   * When this image is an Excalidraw export, the action that opens its source
+   * scene in the Excalidraw canvas.
+   */
+  excalidrawEdit?: (target: ImagePreviewTarget) => Promise<ImageEditAction | null>
 }
 
 /**
@@ -319,8 +327,10 @@ export function openImagePreview(target: ImagePreviewTarget, opts: ImagePreviewO
   addButton(t('mermaidZoomReset'), '⟳', reset)
   addButton(t('sideChatImageClose'), '✕', close)
 
-  if (opts.drawioEdit !== undefined) {
-    const resolveEdit = opts.drawioEdit
+  const addEditAction = (
+    resolveEdit: (target: ImagePreviewTarget) => Promise<ImageEditAction | null>,
+    dataAttribute: string,
+  ): void => {
     void resolveEdit(target).then((action) => {
       if (closed || action === null) return
       const button = doc.createElement('button')
@@ -328,7 +338,7 @@ export function openImagePreview(target: ImagePreviewTarget, opts: ImagePreviewO
       button.className = `${css.imagePreviewButton ?? ''} ${css.imagePreviewEdit ?? ''}`.trim()
       button.title = action.label
       button.setAttribute('aria-label', action.label)
-      button.setAttribute('data-dsh-drawio-edit', '')
+      button.setAttribute(dataAttribute, '')
       button.textContent = action.label
       button.addEventListener('click', (event) => {
         event.stopPropagation()
@@ -343,6 +353,8 @@ export function openImagePreview(target: ImagePreviewTarget, opts: ImagePreviewO
       // A failed probe leaves the preview as a preview.
     })
   }
+  if (opts.drawioEdit !== undefined) addEditAction(opts.drawioEdit, 'data-dsh-drawio-edit')
+  if (opts.excalidrawEdit !== undefined) addEditAction(opts.excalidrawEdit, 'data-dsh-excalidraw-edit')
 
   let drag: { startX: number; startY: number } | null = null
   const onMouseDown = (event: MouseEvent): void => {

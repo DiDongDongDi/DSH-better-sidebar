@@ -30,6 +30,7 @@ import { registerImagePreview } from './image-preview.ts'
 import { registerHostImageZoom } from './image-viewer-zoom.ts'
 import { quoteImageMarkdown, registerImageMarkdownMenu, type ImageContextMenus } from './image-markdown-menu.ts'
 import { DRAWIO_OPEN_FILE_EVENT, drawioEditTarget, resolveDrawioOpen } from './drawio-edit.ts'
+import { excalidrawEditTarget, excalidrawSiblingExists } from './excalidraw-edit.ts'
 import { addressBaseOf } from './address-base.ts'
 import { fileAddressFor } from './resource-address.ts'
 import { claimingNativeKind, openSidebarFile } from './sidebar-file.ts'
@@ -590,6 +591,28 @@ export function apply(ctx: Context): void {
                       ...(plan.root !== undefined ? { root: plan.root } : {}),
                     },
                   }))
+                },
+              }
+            },
+            excalidrawEdit: async (image) => {
+              const target = excalidrawEditTarget(image.src, sidebarStore.getSnapshot().sessionId)
+              if (target === null) return null
+              // `excalidraw` is dsh-excalidraw-canvas's native tab kind.
+              // A plain image must not gain an edit button unless that
+              // plugin is loaded and the source scene exists beside it.
+              const root = addressBaseOf(ctx, target.sessionId) ?? target.cwd
+              const address = fileAddressFor(target.sessionId, root, 'probe.excalidraw')
+              if (claimingNativeKind(ctx, address) !== 'excalidraw') return null
+              if (!await excalidrawSiblingExists(target.probeUrl)) return null
+              return {
+                label: t('imagePreviewEditExcalidraw'),
+                run: () => {
+                  openSidebarFile(
+                    ctx,
+                    target.sessionId,
+                    target.path,
+                    target.cwd === undefined ? {} : { cwd: target.cwd },
+                  )
                 },
               }
             },
