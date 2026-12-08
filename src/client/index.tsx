@@ -30,7 +30,7 @@ import { registerImagePreview } from './image-preview.ts'
 import { registerHostImageZoom } from './image-viewer-zoom.ts'
 import { quoteImageMarkdown, registerImageMarkdownMenu, type ImageContextMenus } from './image-markdown-menu.ts'
 import { DRAWIO_OPEN_FILE_EVENT, drawioEditTarget, resolveDrawioOpen } from './drawio-edit.ts'
-import { excalidrawEditTarget, excalidrawSiblingExists } from './excalidraw-edit.ts'
+import { excalidrawEditTarget, resolveExcalidrawSource } from './excalidraw-edit.ts'
 import { addressBaseOf } from './address-base.ts'
 import { fileAddressFor } from './resource-address.ts'
 import { claimingNativeKind, openSidebarFile } from './sidebar-file.ts'
@@ -618,15 +618,30 @@ export function apply(ctx: Context): void {
                 fileViewerClaim = false
               }
               if (!nativeClaim && !fileViewerClaim) return null
-              if (!await excalidrawSiblingExists(target.probeUrl)) return null
+              const source = await resolveExcalidrawSource(target)
+              if (source === null) return null
               return {
                 label: t('imagePreviewEditExcalidraw'),
                 run: () => {
-                  openSidebarFile(
-                    ctx,
-                    target.sessionId,
-                    target.path,
-                    target.cwd === undefined ? {} : { cwd: target.cwd },
+                  const openScene = (): void => {
+                    openSidebarFile(
+                      ctx,
+                      target.sessionId,
+                      target.path,
+                      target.cwd === undefined ? {} : { cwd: target.cwd },
+                    )
+                  }
+                  if (source.kind === 'sibling') {
+                    openScene()
+                    return
+                  }
+                  const scope = {
+                    sessionId: target.sessionId,
+                    ...(target.cwd !== undefined ? { cwd: target.cwd } : {}),
+                  }
+                  void api.fsWrite(scope, target.path, source.sceneJson, null).then(
+                    () => { openScene() },
+                    (error) => { fail('excalidraw extract', error) },
                   )
                 },
               }

@@ -1440,7 +1440,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
             className={css.iconButton}
             aria-label={t('save')}
             title={`${t('save')} (Ctrl/Cmd+S)`}
-            onClick={save}
+            onClick={() => { save() }}
           >
             <IconCheckOutlineRegular />
           </button>
