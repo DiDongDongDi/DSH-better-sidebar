@@ -621,7 +621,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
         // hides it; typing collapses the selection and hides it too.
         ...(viewerId === 'code' || viewerId === 'markdown' || viewerId === 'jsonl' ? [
           CodeMirrorView.updateListener.of((update) => {
-            if (update.geometryChanged || update.viewportChanged) {
+            if ((update.geometryChanged || update.viewportChanged) && !update.selectionSet) {
               selectionPopup.hide()
               return
             }
@@ -1405,6 +1405,34 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       text,
     )
   }
+
+  /**
+   * Selection popup fallback for markdown live-preview widgets (tables,
+   * code blocks, HTML blocks): CodeMirror widgets are non-editable DOM islands,
+   * so dragging across them creates a native DOM selection without updating
+   * CodeMirror's own selection state.
+   */
+  const handleLiveMouseUp = (): void => {
+    if (!markdown || mode !== 'live') return
+    const view = viewRef.current
+    if (view !== null && !view.state.selection.main.empty) return
+    const sel = window.getSelection()
+    if (sel === null || sel.isCollapsed || sel.anchorNode === null || sel.focusNode === null) return
+    const host = hostRef.current
+    if (host === null || !host.contains(sel.anchorNode) || !host.contains(sel.focusNode)) return
+    const text = sel.toString()
+    if (text.trim() === '') return
+    const rect = sel.getRangeAt(0).getBoundingClientRect()
+    const source = view !== null ? view.state.doc.toString() : mdText
+    const lines = linesOfSelection(source, text)
+    setSelectionActionTarget(resolverRef.current?.())
+    selectionPopup.show(
+      selectionInsertOf(path, scope.cwd, lines ?? undefined, text),
+      rect.left + rect.width / 2,
+      rect.top,
+      text,
+    )
+  }
   const editable = content !== undefined
   /**
    * Whether the preview/edit toggle applies. It needs BOTH surfaces to exist:
@@ -1531,6 +1559,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
           <div
             className={clsx(css.editorCm, showingPreview && css.editorCmHidden)}
             ref={hostRef}
+            onMouseUp={handleLiveMouseUp}
           />
         </>
       )}

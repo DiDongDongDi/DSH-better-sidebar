@@ -1010,7 +1010,7 @@ const liveTheme = EditorView.theme({
     color: 'inherit',
   },
   '.cm-live-link': {
-    color: 'var(--dsw-alias-brand-primary)',
+    color: 'var(--dsw-alias-link)',
     textDecoration: 'underline',
     cursor: 'pointer',
   },
