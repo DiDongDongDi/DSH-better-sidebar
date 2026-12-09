@@ -411,15 +411,29 @@ async function mountMermaid(body: HTMLElement, code: string): Promise<void> {
   }
 }
 
-function imageParts(state: EditorState, node: MdNode): { alt: string; dest: string } | null {
-  const raw = state.sliceDoc(node.from, node.to).trim()
-  const match = /^!\[([^\]\n]*)\]\((.+)\)\s*$/u.exec(raw)
+function parseMarkdownImage(raw: string): { alt: string; dest: string } | null {
+  const match = /^!\[([^\]\n]*)\]\((.+)\)\s*$/u.exec(raw.trim())
   if (match === null) return null
   let dest = match[2]?.trim() ?? ''
   if (dest.startsWith('<') && dest.endsWith('>')) dest = dest.slice(1, -1).trim()
   else dest = dest.replace(/\s+["'][^"']*["']\s*$/u, '').trim()
   if (dest === '') return null
   return { alt: match[1] ?? '', dest }
+}
+
+function imageParts(
+  state: EditorState,
+  node: MdNode,
+  host?: MarkdownLiveHost,
+): { alt: string; dest: string } | null {
+  const raw = state.sliceDoc(node.from, node.to).trim()
+  const direct = parseMarkdownImage(raw)
+  if (direct !== null) return direct
+  if (host?.rewriteWiki !== undefined && /^!\[\[[^\][\n]+\]\]$/u.test(raw)) {
+    const rewritten = host.rewriteWiki(raw)
+    if (rewritten !== raw) return parseMarkdownImage(rewritten)
+  }
+  return null
 }
 
 function fenceParts(state: EditorState, node: MdNode): { info: string; code: string } {
@@ -535,9 +549,13 @@ function buildInlineTokensFromRange(
         tokens.push({ kind: 'text', text: rawUrl })
       }
     } else if (child.name === 'Image') {
-      const parts = imageParts(state, child)
-      const src = parts === null ? undefined : host.resolveImage(parts.dest)
-      tokens.push({ kind: 'image', src, alt: parts?.alt ?? '' })
+      const parts = imageParts(state, child, host)
+      if (parts === null) {
+        pushPlain(cFrom, cTo)
+      } else {
+        const src = host.resolveImage(parts.dest)
+        tokens.push({ kind: 'image', src, alt: parts.alt })
+      }
     } else if (child.name === 'Escape') {
       const escaped = cTo - cFrom >= 2 ? state.sliceDoc(cFrom + 1, cTo) : state.sliceDoc(cFrom, cTo)
       tokens.push({ kind: 'text', text: escaped })
@@ -684,16 +702,16 @@ export function buildLiveDecorations(
           if (hitsActive(state, ref.from, ref.to, active)) return false
           const span = lineSpan(state, ref.from, ref.to)
           if (name === 'Image') {
-            const parts = imageParts(state, node)
+            const parts = imageParts(state, node, host)
+            if (parts === null) return false
             const block = span.from === state.doc.lineAt(ref.from).from
               && span.to === state.doc.lineAt(ref.from).to
               && state.sliceDoc(span.from, span.to).trim() === state.sliceDoc(ref.from, ref.to).trim()
-            const src = parts === undefined || parts === null ? undefined : host.resolveImage(parts.dest)
-            const alt = parts?.alt ?? ''
+            const src = host.resolveImage(parts.dest)
             addReplace(
               block ? span.from : ref.from,
               block ? span.to : ref.to,
-              Decoration.replace({ widget: new ImageWidget(src, alt, block), block }),
+              Decoration.replace({ widget: new ImageWidget(src, parts.alt, block), block }),
             )
             covered.push({ from: block ? span.from : ref.from, to: block ? span.to : ref.to })
             return false

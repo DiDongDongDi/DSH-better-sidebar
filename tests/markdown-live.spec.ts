@@ -200,4 +200,29 @@ describe('markdown live preview', () => {
     expect(view.text).toContain('line 1')
     expect(view.text).toContain('line 2')
   })
+
+  it('renders Obsidian wiki image embeds via rewriteWiki instead of showing missing image', () => {
+    const doc = 'intro\n\n![[2026-12-08-场景1-单机故障自愈闭环流程.png]]\n\ntail\n'
+    const state = stateFor(doc, 0)
+    const wikiHost = {
+      resolveImage: (dest: string) => `/sidebar/file?path=${encodeURIComponent(dest)}`,
+      rewriteWiki: (source: string) => source.replace(
+        /^!\[\[([^\]]+)\]\]$/u,
+        (_, file: string) => `![${file}](</Users/test/MyNotes/images/${file}>)`,
+      ),
+    }
+    const set = buildLiveDecorations(state, [{ from: 0, to: doc.length }], wikiHost)
+    const imgs: HTMLImageElement[] = []
+    const cursor = set.iter()
+    while (cursor.value !== null) {
+      const widget = cursor.value.spec?.widget as { toDOM?: () => HTMLElement } | undefined
+      const dom = widget?.toDOM?.()
+      if (dom instanceof HTMLImageElement) imgs.push(dom)
+      cursor.next()
+    }
+    expect(imgs).toHaveLength(1)
+    expect(imgs[0]!.getAttribute('src')).toBe(
+      `/sidebar/file?path=${encodeURIComponent('/Users/test/MyNotes/images/2026-12-08-场景1-单机故障自愈闭环流程.png')}`,
+    )
+  })
 })
