@@ -13,15 +13,13 @@
  * the existing mermaid chunk (fetched on first use); until it arrives, and
  * if it cannot load, the fence shows its source inside the code widget.
  */
-import { Compartment, EditorState, type Extension, type Range } from '@codemirror/state'
+import { Compartment, EditorState, StateField, type Extension, type Range } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import {
   Decoration,
   EditorView,
-  ViewPlugin,
   WidgetType,
   type DecorationSet,
-  type ViewUpdate,
 } from '@codemirror/view'
 import DOMPurify from 'dompurify'
 import { markdownFrontmatterSpan } from './markdown-frontmatter.ts'
@@ -683,35 +681,27 @@ const liveTheme = EditorView.theme({
   '.cm-live-collapsed': { display: 'none' },
 })
 
-function viewportRanges(view: EditorView): Span[] {
-  const doc = view.state.doc.length
-  const visible = view.visibleRanges.filter(range => range.to > range.from)
-  // An unmeasured editor (first frame, jsdom) reports an empty viewport.
-  // Decorate the document until layout exists; past 200k chars stay virtual.
-  if ((visible.length === 0 || view.contentHeight === 0) && doc <= 200_000) {
-    return [{ from: 0, to: doc }]
-  }
-  return visible.length > 0 ? visible : [{ from: 0, to: doc }]
+function fullDocRanges(state: EditorState): Span[] {
+  const len = state.doc.length
+  return len > 0 ? [{ from: 0, to: len }] : []
 }
 
-function livePlugin(host: MarkdownLiveHost) {
-  return ViewPlugin.fromClass(class {
-    decorations: DecorationSet
-    constructor(view: EditorView) {
-      this.decorations = buildLiveDecorations(view.state, viewportRanges(view), host)
-    }
-    update(update: ViewUpdate): void {
+function liveField(host: MarkdownLiveHost) {
+  return StateField.define<DecorationSet>({
+    create(state) {
+      return buildLiveDecorations(state, fullDocRanges(state), host)
+    },
+    update(decorations, tr) {
       if (
-        update.docChanged
-        || update.viewportChanged
-        || update.selectionSet
-        || syntaxTree(update.state) !== syntaxTree(update.startState)
+        tr.docChanged
+        || tr.selection
+        || syntaxTree(tr.state) !== syntaxTree(tr.startState)
       ) {
-        this.decorations = buildLiveDecorations(update.state, viewportRanges(update.view), host)
+        return buildLiveDecorations(tr.state, fullDocRanges(tr.state), host)
       }
-    }
-  }, {
-    decorations: value => value.decorations,
+      return decorations
+    },
+    provide: field => EditorView.decorations.from(field),
   })
 }
 
@@ -720,7 +710,7 @@ export function markdownLiveExtensions(host: MarkdownLiveHost): Extension {
   return [
     liveTheme,
     EditorView.editorAttributes.of({ class: 'cm-live' }),
-    livePlugin(host),
+    liveField(host),
   ]
 }
 
