@@ -111,4 +111,93 @@ describe('markdown live preview', () => {
     const inside = rendered(doc, 4)
     expect(inside.text).toContain('title: Note')
   })
+
+  it('renders inline markdown, alignments, and empty cells inside tables', () => {
+    const doc = [
+      'intro',
+      '',
+      '| 绑定 id | 端口 | OPS 组任务 |',
+      '| :--- | :---: | ---: |',
+      '| `20260512163713` | 9102 | [71073](https://ops-cf.woa.com/?id=71073)，**重点** |',
+      '| `a\\|b` |  | [bad](javascript:alert(1)) <br> https://example.com/x |',
+      '',
+    ].join('\n')
+    const state = stateFor(doc, 0)
+    const set = buildLiveDecorations(state, [{ from: 0, to: doc.length }], host)
+    let tableEl: HTMLTableElement | null = null
+    const cursor = set.iter()
+    while (cursor.value !== null) {
+      const widget = cursor.value.spec?.widget as { toDOM?: () => HTMLElement } | undefined
+      const dom = widget?.toDOM?.()
+      if (dom instanceof HTMLTableElement) tableEl = dom
+      cursor.next()
+    }
+    expect(tableEl).not.toBeNull()
+    const rows = tableEl!.querySelectorAll('tr')
+    expect(rows).toHaveLength(3)
+
+    const row1Cells = rows[1]!.querySelectorAll('td')
+    expect(row1Cells).toHaveLength(3)
+    expect(row1Cells[0]!.style.textAlign).toBe('left')
+    expect(row1Cells[1]!.style.textAlign).toBe('center')
+    expect(row1Cells[2]!.style.textAlign).toBe('right')
+
+    // Inline code in cell 0 has no raw backticks
+    expect(row1Cells[0]!.querySelector('code')?.textContent).toBe('20260512163713')
+    expect(row1Cells[0]!.textContent).not.toContain('`')
+
+    // Markdown link and strong emphasis in cell 2
+    const link = row1Cells[2]!.querySelector('a')
+    expect(link?.textContent).toBe('71073')
+    expect(link?.getAttribute('href')).toBe('https://ops-cf.woa.com/?id=71073')
+    expect(row1Cells[2]!.textContent).not.toContain('[71073]')
+    expect(row1Cells[2]!.querySelector('strong')?.textContent).toBe('重点')
+
+    // Escaped pipe, preserved empty middle cell, blocked javascript: link, <br>, bare URL
+    const row2Cells = rows[2]!.querySelectorAll('td')
+    expect(row2Cells).toHaveLength(3)
+    expect(row2Cells[0]!.querySelector('code')?.textContent).toBe('a|b')
+    expect(row2Cells[1]!.textContent).toBe('')
+    expect(row2Cells[2]!.querySelector('br')).not.toBeNull()
+    const row2Links = row2Cells[2]!.querySelectorAll('a')
+    expect(row2Links).toHaveLength(1)
+    expect(row2Links[0]!.getAttribute('href')).toBe('https://example.com/x')
+  })
+
+  it('hides the dash before task checkboxes and renders bullets for unordered lists', () => {
+    const doc = '- [ ] open\n- bullet item\n\ntail\n'
+    const view = rendered(doc, doc.length)
+    expect(view.text).toContain('{ } open')
+    expect(view.text).not.toContain('- { }')
+    expect(view.text).toContain('• bullet item')
+  })
+
+  it('trims the space after hidden heading and quote markers', () => {
+    const doc = '## Heading\n\n> Quoted\n\ntail\n'
+    const view = rendered(doc, doc.length)
+    expect(view.text.startsWith('Heading\n')).toBe(true)
+    expect(view.text).toContain('\nQuoted\n')
+  })
+
+  it('styles bare URLs in prose as links without trailing punctuation', () => {
+    const doc = '表链接：https://doc.weixin.qq.com/sheet/abc，详情见上。\n\ntail\n'
+    const state = stateFor(doc, doc.length)
+    const set = buildLiveDecorations(state, [{ from: 0, to: doc.length }], host)
+    const linkMarks: string[] = []
+    const cursor = set.iter()
+    while (cursor.value !== null) {
+      if (cursor.value.spec?.class === 'cm-live-link') {
+        linkMarks.push(doc.slice(cursor.from, cursor.to))
+      }
+      cursor.next()
+    }
+    expect(linkMarks).toEqual(['https://doc.weixin.qq.com/sheet/abc'])
+  })
+
+  it('keeps all lines of an indented code block', () => {
+    const doc = 'intro\n\n    line 1\n    line 2\n'
+    const view = rendered(doc, 0)
+    expect(view.text).toContain('line 1')
+    expect(view.text).toContain('line 2')
+  })
 })

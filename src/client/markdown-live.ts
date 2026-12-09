@@ -204,6 +204,16 @@ class TaskWidget extends WidgetType {
   override ignoreEvent(): boolean { return true }
 }
 
+class BulletWidget extends WidgetType {
+  override eq(other: WidgetType): boolean { return other instanceof BulletWidget }
+  toDOM(): HTMLElement {
+    const span = document.createElement('span')
+    span.className = 'cm-live-bullet'
+    span.textContent = '•'
+    return span
+  }
+}
+
 class ImageWidget extends WidgetType {
   constructor(readonly src: string | undefined, readonly alt: string, readonly block: boolean) { super() }
   override eq(other: WidgetType): boolean {
@@ -235,21 +245,124 @@ class HtmlWidget extends WidgetType {
   }
 }
 
+type TableAlign = 'left' | 'center' | 'right' | null
+
+type TableInlineToken =
+  | { kind: 'text'; text: string }
+  | { kind: 'code'; text: string }
+  | { kind: 'br' }
+  | { kind: 'strong' | 'em' | 'del'; children: readonly TableInlineToken[] }
+  | { kind: 'link'; href: string; children: readonly TableInlineToken[] }
+  | { kind: 'image'; src: string | undefined; alt: string }
+
+interface TableRowData {
+  header: boolean
+  cells: readonly (readonly TableInlineToken[])[]
+}
+
+const BARE_URL_RE = /https?:\/\/[^\s<>()[\]'"`，。、；：！？（）【】《》「」『』]+/gu
+const TRAILING_URL_PUNCT_RE = /[.,;:!?)}\]>]+$/u
+
+function safeUrl(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (/^(?:https?:\/\/|mailto:)/iu.test(trimmed)) return trimmed
+  return null
+}
+
+function splitBareUrls(text: string): TableInlineToken[] {
+  const out: TableInlineToken[] = []
+  let last = 0
+  for (const match of text.matchAll(BARE_URL_RE)) {
+    const start = match.index
+    if (start === undefined) continue
+    let url = match[0]
+    const trimmedUrl = url.replace(TRAILING_URL_PUNCT_RE, '')
+    if (trimmedUrl.length > 0) url = trimmedUrl
+    if (start > last) out.push({ kind: 'text', text: text.slice(last, start) })
+    const href = safeUrl(url)
+    if (href !== null) {
+      out.push({ kind: 'link', href, children: [{ kind: 'text', text: url }] })
+    } else {
+      out.push({ kind: 'text', text: url })
+    }
+    last = start + url.length
+  }
+  if (last < text.length) out.push({ kind: 'text', text: text.slice(last) })
+  return out
+}
+
+function renderInlineTokens(parent: Node, tokens: readonly TableInlineToken[]): void {
+  for (const token of tokens) {
+    if (token.kind === 'text') {
+      parent.appendChild(document.createTextNode(token.text))
+      continue
+    }
+    if (token.kind === 'br') {
+      parent.appendChild(document.createElement('br'))
+      continue
+    }
+    if (token.kind === 'code') {
+      const code = document.createElement('code')
+      code.className = 'cm-live-code'
+      code.textContent = token.text
+      parent.appendChild(code)
+      continue
+    }
+    if (token.kind === 'image') {
+      if (token.src === undefined) {
+        const span = document.createElement('span')
+        span.className = 'cm-live-image-alt'
+        span.textContent = token.alt === '' ? t('liveImageMissing') : token.alt
+        parent.appendChild(span)
+      } else {
+        const img = document.createElement('img')
+        img.className = 'cm-live-image'
+        img.alt = token.alt
+        img.src = token.src
+        parent.appendChild(img)
+      }
+      continue
+    }
+    if (token.kind === 'link') {
+      const a = document.createElement('a')
+      a.className = 'cm-live-link'
+      a.href = token.href
+      a.target = '_blank'
+      a.rel = 'noopener noreferrer'
+      a.addEventListener('mousedown', (event) => { event.stopPropagation() })
+      a.addEventListener('click', (event) => { event.stopPropagation() })
+      renderInlineTokens(a, token.children)
+      parent.appendChild(a)
+      continue
+    }
+    const el = document.createElement(token.kind)
+    renderInlineTokens(el, token.children)
+    parent.appendChild(el)
+  }
+}
+
 class TableWidget extends WidgetType {
-  constructor(readonly rows: readonly { header: boolean; cells: readonly string[] }[]) { super() }
+  constructor(
+    readonly rows: readonly TableRowData[],
+    readonly alignments: readonly TableAlign[],
+  ) { super() }
   override eq(other: WidgetType): boolean {
-    return other instanceof TableWidget && JSON.stringify(other.rows) === JSON.stringify(this.rows)
+    return other instanceof TableWidget
+      && JSON.stringify(other.alignments) === JSON.stringify(this.alignments)
+      && JSON.stringify(other.rows) === JSON.stringify(this.rows)
   }
   toDOM(): HTMLElement {
     const table = document.createElement('table')
     table.className = 'cm-live-table'
     for (const row of this.rows) {
       const tr = document.createElement('tr')
-      for (const cell of row.cells) {
+      row.cells.forEach((cell, colIndex) => {
         const el = document.createElement(row.header ? 'th' : 'td')
-        el.textContent = cell
+        const align = this.alignments[colIndex]
+        if (align !== null && align !== undefined) el.style.textAlign = align
+        renderInlineTokens(el, cell)
         tr.append(el)
-      }
+      })
       table.append(tr)
     }
     return table
@@ -311,30 +424,197 @@ function imageParts(state: EditorState, node: MdNode): { alt: string; dest: stri
 
 function fenceParts(state: EditorState, node: MdNode): { info: string; code: string } {
   let info = ''
-  let code: string | null = null
+  const codeParts: string[] = []
   for (const child of childrenOf(node)) {
     if (child.name === 'CodeInfo') info = state.sliceDoc(child.from, child.to).trim()
-    if (child.name === 'CodeText') code = state.sliceDoc(child.from, child.to).replace(/\n$/u, '')
+    if (child.name === 'CodeText') codeParts.push(state.sliceDoc(child.from, child.to))
   }
-  if (code === null) {
-    const raw = state.sliceDoc(node.from, node.to)
-    const lines = raw.split('\n')
-    code = lines.slice(1, lines[lines.length - 1] === '' ? -2 : -1).join('\n')
+  if (codeParts.length > 0) {
+    return { info, code: codeParts.join('').replace(/\n$/u, '') }
   }
+  const raw = state.sliceDoc(node.from, node.to)
+  if (node.name === 'CodeBlock') {
+    const code = raw.split('\n').map(line => line.replace(/^ {1,4}/u, '')).join('\n')
+    return { info, code }
+  }
+  const lines = raw.split('\n')
+  const code = lines.slice(1, lines[lines.length - 1] === '' ? -2 : -1).join('\n')
   return { info, code }
 }
 
-function tableRows(state: EditorState, node: MdNode): { header: boolean; cells: string[] }[] {
-  const rows: { header: boolean; cells: string[] }[] = []
-  for (const child of childrenOf(node)) {
-    if (child.name !== 'TableHeader' && child.name !== 'TableRow') continue
-    const cells: string[] = []
-    for (const cell of childrenOf(child)) {
-      if (cell.name === 'TableCell') cells.push(state.sliceDoc(cell.from, cell.to).replace(/\|/gu, '').trim())
+function unescapeTablePipe(text: string): string {
+  return text.replace(/\\\|/gu, '|')
+}
+
+function parseTableAlignments(line: string): TableAlign[] {
+  const trimmed = line.trim().replace(/^\|/u, '').replace(/\|$/u, '')
+  if (trimmed === '') return []
+  return trimmed.split('|').map((col) => {
+    const c = col.trim()
+    const left = c.startsWith(':')
+    const right = c.endsWith(':')
+    if (left && right) return 'center'
+    if (right) return 'right'
+    if (left) return 'left'
+    return null
+  })
+}
+
+function linkHrefOf(state: EditorState, node: MdNode): string | null {
+  const urlNode = childrenOf(node).find(child => child.name === 'URL')
+  if (urlNode === undefined) return null
+  return safeUrl(state.sliceDoc(urlNode.from, urlNode.to))
+}
+
+function buildInlineTokensFromRange(
+  state: EditorState,
+  from: number,
+  to: number,
+  children: readonly MdNode[],
+  host: MarkdownLiveHost,
+): TableInlineToken[] {
+  const tokens: TableInlineToken[] = []
+  let pos = from
+
+  const pushPlain = (sliceFrom: number, sliceTo: number): void => {
+    if (sliceTo <= sliceFrom) return
+    const text = unescapeTablePipe(state.sliceDoc(sliceFrom, sliceTo))
+    if (text === '') return
+    tokens.push(...splitBareUrls(text))
+  }
+
+  for (const child of children) {
+    if (child.to <= from || child.from >= to) continue
+    const cFrom = Math.max(child.from, from)
+    const cTo = Math.min(child.to, to)
+    if (cFrom > pos) pushPlain(pos, cFrom)
+
+    if (child.name === 'StrongEmphasis' || child.name === 'Emphasis' || child.name === 'Strikethrough') {
+      const kind = child.name === 'StrongEmphasis' ? 'strong' : child.name === 'Emphasis' ? 'em' : 'del'
+      const inner = childrenOf(child).filter(
+        sub => sub.name !== 'EmphasisMark' && sub.name !== 'StrikethroughMark',
+      )
+      const marks = childrenOf(child).filter(
+        sub => sub.name === 'EmphasisMark' || sub.name === 'StrikethroughMark',
+      )
+      const innerFrom = marks[0] !== undefined ? marks[0].to : cFrom
+      const innerTo = marks.length >= 2 ? marks[marks.length - 1]!.from : cTo
+      tokens.push({
+        kind,
+        children: buildInlineTokensFromRange(state, innerFrom, innerTo, inner, host),
+      })
+    } else if (child.name === 'InlineCode') {
+      const codeMarks = childrenOf(child).filter(sub => sub.name === 'CodeMark')
+      const innerFrom = codeMarks[0] !== undefined ? codeMarks[0].to : cFrom
+      const innerTo = codeMarks.length >= 2 ? codeMarks[codeMarks.length - 1]!.from : cTo
+      const code = unescapeTablePipe(state.sliceDoc(innerFrom, innerTo))
+      tokens.push({ kind: 'code', text: code })
+    } else if (child.name === 'Link') {
+      const href = linkHrefOf(state, child)
+      const subNodes = childrenOf(child)
+      const linkMarks = subNodes.filter(sub => sub.name === 'LinkMark')
+      const open = linkMarks[0]
+      const close = linkMarks[1]
+      const labelFrom = open !== undefined ? open.to : cFrom
+      const labelTo = close !== undefined && close.from >= labelFrom ? close.from : cTo
+      const labelChildren = subNodes.filter(
+        sub => sub.from >= labelFrom && sub.to <= labelTo && sub.name !== 'LinkMark',
+      )
+      const labelTokens = buildInlineTokensFromRange(state, labelFrom, labelTo, labelChildren, host)
+      if (href !== null) {
+        tokens.push({ kind: 'link', href, children: labelTokens })
+      } else {
+        tokens.push(...labelTokens)
+      }
+    } else if (child.name === 'Autolink') {
+      const href = linkHrefOf(state, child)
+      const rawUrl = state.sliceDoc(cFrom, cTo).replace(/^<|>$/gu, '')
+      if (href !== null) {
+        tokens.push({ kind: 'link', href, children: [{ kind: 'text', text: rawUrl }] })
+      } else {
+        tokens.push({ kind: 'text', text: rawUrl })
+      }
+    } else if (child.name === 'Image') {
+      const parts = imageParts(state, child)
+      const src = parts === null ? undefined : host.resolveImage(parts.dest)
+      tokens.push({ kind: 'image', src, alt: parts?.alt ?? '' })
+    } else if (child.name === 'Escape') {
+      const escaped = cTo - cFrom >= 2 ? state.sliceDoc(cFrom + 1, cTo) : state.sliceDoc(cFrom, cTo)
+      tokens.push({ kind: 'text', text: escaped })
+    } else if (child.name === 'HTMLTag') {
+      const rawTag = state.sliceDoc(cFrom, cTo).trim()
+      if (/^<br\s*\/?>$/iu.test(rawTag)) tokens.push({ kind: 'br' })
+      else tokens.push({ kind: 'text', text: state.sliceDoc(cFrom, cTo) })
+    } else {
+      pushPlain(cFrom, cTo)
     }
+    pos = cTo
+  }
+
+  if (pos < to) pushPlain(pos, to)
+  return tokens
+}
+
+function tableRowCells(
+  state: EditorState,
+  rowNode: MdNode,
+  host: MarkdownLiveHost,
+): TableInlineToken[][] {
+  const children = childrenOf(rowNode)
+  const cells: TableInlineToken[][] = []
+  let seenCellSincePipe = false
+  let hasOpeningPipe = false
+
+  for (let i = 0; i < children.length; i += 1) {
+    const child = children[i]!
+    if (child.name === 'TableDelimiter') {
+      if (i === 0) {
+        hasOpeningPipe = true
+        seenCellSincePipe = false
+        continue
+      }
+      if (!seenCellSincePipe && (hasOpeningPipe || cells.length > 0)) {
+        cells.push([])
+      }
+      seenCellSincePipe = false
+      continue
+    }
+    if (child.name === 'TableCell') {
+      const raw = state.sliceDoc(child.from, child.to)
+      const leading = raw.length - raw.trimStart().length
+      const trailing = raw.length - raw.trimEnd().length
+      const trimmedFrom = Math.min(child.from + leading, child.to)
+      const trimmedTo = Math.max(trimmedFrom, child.to - trailing)
+      cells.push(buildInlineTokensFromRange(state, trimmedFrom, trimmedTo, childrenOf(child), host))
+      seenCellSincePipe = true
+    }
+  }
+  return cells
+}
+
+function tableData(
+  state: EditorState,
+  node: MdNode,
+  host: MarkdownLiveHost,
+): { rows: TableRowData[]; alignments: TableAlign[] } {
+  const rows: TableRowData[] = []
+  let alignments: TableAlign[] = []
+  for (const child of childrenOf(node)) {
+    if (child.name === 'TableDelimiter') {
+      alignments = parseTableAlignments(state.sliceDoc(child.from, child.to))
+      continue
+    }
+    if (child.name !== 'TableHeader' && child.name !== 'TableRow') continue
+    const cells = tableRowCells(state, child, host)
     if (cells.length > 0) rows.push({ header: child.name === 'TableHeader', cells })
   }
-  return rows
+  const colCount = rows.reduce((max, row) => Math.max(max, row.cells.length), alignments.length)
+  const normalized = rows.map(row => (
+    row.cells.length < colCount
+      ? { ...row, cells: [...row.cells, ...Array.from({ length: colCount - row.cells.length }, () => [])] }
+      : row
+  ))
+  return { rows: normalized, alignments }
 }
 
 function sanitizedHtml(source: string): string | null {
@@ -346,7 +626,13 @@ function sanitizedHtml(source: string): string | null {
   return clean
 }
 
-interface StyleNode { from: number; to: number; className: string; link: boolean }
+interface StyleNode {
+  from: number
+  to: number
+  className: string
+  link: boolean
+  href?: string
+}
 
 /**
  * Decorations for one document. `ranges` is the viewport (or the whole
@@ -363,6 +649,10 @@ export function buildLiveDecorations(
   const lines = new Map<number, string[]>()
   const styles: StyleNode[] = []
   const covered: Span[] = []
+  const linkSpans: Span[] = []
+
+  const isCovered = (from: number, to: number): boolean =>
+    covered.some(span => from >= span.from && to <= span.to)
 
   const addLineClass = (number: number, className: string): void => {
     if (active.has(number)) return
@@ -387,6 +677,7 @@ export function buildLiveDecorations(
       from,
       to,
       enter(ref) {
+        if (isCovered(ref.from, ref.to)) return false
         const name = ref.name
         const node = ref.node as unknown as MdNode
         if (ATOMIC.has(name)) {
@@ -427,9 +718,9 @@ export function buildLiveDecorations(
             return false
           }
           if (name === 'Table') {
-            const rows = tableRows(state, node)
+            const { rows, alignments } = tableData(state, node, host)
             if (rows.length > 0) {
-              addReplace(span.from, span.to, Decoration.replace({ widget: new TableWidget(rows), block: true }))
+              addReplace(span.from, span.to, Decoration.replace({ widget: new TableWidget(rows, alignments), block: true }))
               covered.push(span)
             }
             return false
@@ -455,17 +746,56 @@ export function buildLiveDecorations(
           for (let number = start; number <= end; number += 1) addLineClass(number, 'cm-live-quote')
         }
         const style = STYLE[name]
-        if (style !== undefined) styles.push({ from: ref.from, to: ref.to, className: style, link: name === 'Link' })
+        if (style !== undefined) {
+          const isLink = name === 'Link' || name === 'Autolink'
+          const href = isLink ? (linkHrefOf(state, node) ?? undefined) : undefined
+          if (isLink) linkSpans.push({ from: ref.from, to: ref.to })
+          styles.push({ from: ref.from, to: ref.to, className: style, link: name === 'Link', href })
+        }
         if (name === 'HeaderMark') {
           const line = state.doc.lineAt(ref.from)
           if (active.has(line.number)) return false
           const lineText = state.sliceDoc(line.from, line.to).trim()
           const mark = state.sliceDoc(ref.from, ref.to).trim()
-          if (lineText === mark) addReplace(line.from, line.to, Decoration.replace({ widget: new CollapseWidget(), block: true }))
-          else addReplace(ref.from, ref.to, Decoration.replace({}))
+          if (lineText === mark) {
+            addReplace(line.from, line.to, Decoration.replace({ widget: new CollapseWidget(), block: true }))
+          } else {
+            let hideFrom = ref.from
+            let hideTo = ref.to
+            const before = state.sliceDoc(line.from, ref.from).trim()
+            if (before === '' && hideTo < line.to && state.sliceDoc(hideTo, hideTo + 1) === ' ') {
+              hideTo += 1
+            } else if (before !== '' && hideFrom > line.from && state.sliceDoc(hideFrom - 1, hideFrom) === ' ') {
+              hideFrom -= 1
+            }
+            addReplace(hideFrom, hideTo, Decoration.replace({}))
+          }
           return false
         }
-        if (name === 'QuoteMark' || name === 'EmphasisMark' || name === 'StrikethroughMark' || name === 'LinkMark' || name === 'LinkTitle') {
+        if (name === 'QuoteMark') {
+          if (!hitsActive(state, ref.from, ref.to, active)) {
+            const line = state.doc.lineAt(ref.from)
+            const hideTo = ref.to < line.to && state.sliceDoc(ref.to, ref.to + 1) === ' ' ? ref.to + 1 : ref.to
+            addReplace(ref.from, hideTo, Decoration.replace({}))
+          }
+          return false
+        }
+        if (name === 'ListMark') {
+          const line = state.doc.lineAt(ref.from)
+          if (active.has(line.number)) return false
+          const next = node.nextSibling
+          if (next !== null && next.name === 'Task') {
+            const hideTo = Math.min(line.to, Math.max(ref.to, next.from))
+            addReplace(ref.from, hideTo, Decoration.replace({}))
+            return false
+          }
+          if (node.parent?.parent?.name === 'BulletList') {
+            addReplace(ref.from, ref.to, Decoration.replace({ widget: new BulletWidget() }))
+            return false
+          }
+          return false
+        }
+        if (name === 'EmphasisMark' || name === 'StrikethroughMark' || name === 'LinkMark' || name === 'LinkTitle') {
           if (!hitsActive(state, ref.from, ref.to, active)) addReplace(ref.from, ref.to, Decoration.replace({}))
           return false
         }
@@ -507,6 +837,26 @@ export function buildLiveDecorations(
   }
 
   for (const range of ranges) visit(range.from, range.to)
+
+  // Bare GFM URLs (Lezer's Autolink only covers <https://...> angle-bracket links).
+  for (const range of ranges) {
+    const text = state.sliceDoc(range.from, range.to)
+    for (const match of text.matchAll(BARE_URL_RE)) {
+      const index = match.index
+      if (index === undefined) continue
+      let url = match[0]
+      const trimmedUrl = url.replace(TRAILING_URL_PUNCT_RE, '')
+      if (trimmedUrl.length > 0) url = trimmedUrl
+      const href = safeUrl(url)
+      if (href === null) continue
+      const from = range.from + index
+      const to = from + url.length
+      if (hitsActive(state, from, to, active) || insideCode(state, from)) continue
+      if (isCovered(from, to)) continue
+      if (linkSpans.some(span => from < span.to && to > span.from)) continue
+      styles.push({ from, to, className: 'cm-live-link', link: false, href })
+    }
+  }
 
   if (host.rewriteWiki !== undefined) {
     const wiki = /(?<!\\)!\[\[([^\][\n]+)\]\]/gu
@@ -568,9 +918,14 @@ export function buildLiveDecorations(
       }
     }
     const visible = subtract(region, holes)
+    const attrs = style.href !== undefined ? { 'data-href': style.href, title: style.href } : undefined
     for (const part of visible) {
       for (const slice of inactiveParts(state, part, active)) {
-        marks.push(Decoration.mark({ class: style.className }).range(slice.from, slice.to))
+        marks.push(
+          Decoration.mark(
+            attrs !== undefined ? { class: style.className, attributes: attrs } : { class: style.className },
+          ).range(slice.from, slice.to),
+        )
       }
     }
   }
@@ -621,16 +976,28 @@ const liveTheme = EditorView.theme({
   '.cm-live-em': { fontStyle: 'italic' },
   '.cm-live-strong': { fontWeight: '650' },
   '.cm-live-strike': { textDecoration: 'line-through' },
+  '.cm-live-bullet': {
+    color: 'var(--dsw-alias-label-secondary)',
+    fontWeight: '600',
+  },
   '.cm-live-code': {
     fontFamily: 'var(--ds-font-family-code)',
     fontSize: '0.92em',
     padding: '0.05em 0.35em',
     borderRadius: '4px',
+    color: 'var(--dsw-alias-label-primary)',
     backgroundColor: 'var(--dsw-alias-bg-layer-1)',
+  },
+  '.cm-live-code span': {
+    color: 'inherit',
   },
   '.cm-live-link': {
     color: 'var(--dsw-alias-brand-primary)',
     textDecoration: 'underline',
+    cursor: 'pointer',
+  },
+  '.cm-live-link span': {
+    color: 'inherit',
   },
   '.cm-live-codeblock': {
     margin: '0.35em 0',
@@ -671,14 +1038,35 @@ const liveTheme = EditorView.theme({
     padding: '4px 8px',
     textAlign: 'left',
   },
+  '.cm-live-table th': {
+    backgroundColor: 'var(--dsw-alias-bg-layer-1)',
+    fontWeight: '600',
+  },
   '.cm-live-html': { margin: '0.4em 0' },
-  '.cm-live-task': { marginRight: '0.35em' },
+  '.cm-live-task': {
+    marginRight: '0.35em',
+    verticalAlign: 'middle',
+    cursor: 'pointer',
+  },
   '.cm-live-meta': {
     color: 'var(--dsw-alias-label-tertiary)',
     fontSize: '12px',
     marginBottom: '0.6em',
   },
   '.cm-live-collapsed': { display: 'none' },
+})
+
+const liveLinkClickHandler = EditorView.domEventHandlers({
+  mousedown(event) {
+    if (!event.metaKey && !event.ctrlKey) return false
+    const target = event.target instanceof Element ? event.target.closest<HTMLElement>('.cm-live-link[data-href]') : null
+    const raw = target?.getAttribute('data-href')
+    const href = raw !== null && raw !== undefined ? safeUrl(raw) : null
+    if (href === null) return false
+    event.preventDefault()
+    window.open(href, '_blank', 'noopener,noreferrer')
+    return true
+  },
 })
 
 function fullDocRanges(state: EditorState): Span[] {
@@ -710,6 +1098,7 @@ export function markdownLiveExtensions(host: MarkdownLiveHost): Extension {
   return [
     liveTheme,
     EditorView.editorAttributes.of({ class: 'cm-live' }),
+    liveLinkClickHandler,
     liveField(host),
   ]
 }
