@@ -883,7 +883,7 @@ export function EditorHost(props: {
     // which patches the document in place. The pre-existing edit→preview edge
     // reloads on the way back, and the header's refresh button stays the
     // explicit escape hatch in both cases.
-    if (toolbar?.dirty === true || toolbar?.mode === 'edit') return
+    if (toolbar?.dirty === true || toolbar?.mode === 'edit' || toolbar?.mode === 'live') return
     adoptDisk()
     // Granular deps: only the two scope fields gate this decision.
   }, [ops, path, scope.sessionId, scope.cwd, toolbar?.dirty, toolbar?.mode, adoptDisk])
@@ -979,14 +979,20 @@ export function EditorHost(props: {
           <Tabs
             className={css.editorModeToggle}
             value={toolbar.mode}
-            ariaLabel={`${t('preview')} / ${t('edit')}`}
-            options={[{ value: 'preview', label: t('preview') }, { value: 'edit', label: t('edit') }]}
+            ariaLabel={toolbar.live === true
+              ? `${t('preview')} / ${t('livePreview')} / ${t('edit')}`
+              : `${t('preview')} / ${t('edit')}`}
+            options={[
+              { value: 'preview', label: t('preview') },
+              ...(toolbar.live === true ? [{ value: 'live', label: t('livePreview'), title: t('livePreviewHint') }] : []),
+              { value: 'edit', label: t('edit') },
+            ]}
             onChange={(mode) => {
               // Preserve the draft and failed-save baseline when returning to preview.
               if (mode === 'preview' && toolbar.mode === 'edit' && toolbar.dirty !== true && toolbar.saveState !== 'failed') {
                 setReloadSeq(sequence => sequence + 1)
               }
-              controlsRef.current?.setMode(mode as 'preview' | 'edit')
+              controlsRef.current?.setMode(mode as 'preview' | 'live' | 'edit')
             }}
           />
         )}

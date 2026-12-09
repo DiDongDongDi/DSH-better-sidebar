@@ -7,7 +7,7 @@ import { Language, LanguageSupport, StreamLanguage } from '@codemirror/language'
 import { javascript, jsxLanguage, typescriptLanguage, tsxLanguage } from '@codemirror/lang-javascript'
 import { json } from '@codemirror/lang-json'
 import { jsonlLanguage } from './lang-jsonl.ts'
-import { markdown } from '@codemirror/lang-markdown'
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { python } from '@codemirror/lang-python'
 import { html } from '@codemirror/lang-html'
 import { css, cssLanguage } from '@codemirror/lang-css'
@@ -138,7 +138,10 @@ const FACTORIES: Record<string, () => Language | LanguageSupport> = {
   tsx: () => javascript({ typescript: true, jsx: true }),
   json: () => json(),
   jsonl: () => jsonlLanguage,
-  md: () => markdown(),
+  // GFM (tables, tasks, strikethrough), not strict CommonMark: the live
+  // preview and the rendered preview both speak GFM, and the source view
+  // should highlight the same grammar.
+  md: () => markdown({ base: markdownLanguage }),
   python: () => python(),
   html: () => html(),
   css: () => css(),

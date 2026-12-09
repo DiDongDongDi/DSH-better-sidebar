@@ -8,3 +8,4 @@
  * startup path.
  */
 export { MermaidMarkdown } from '../mermaid.tsx'
+export { renderMermaidDiagram } from '../mermaid-frame.ts'

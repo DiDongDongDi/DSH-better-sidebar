@@ -424,7 +424,9 @@ export interface FileViewerProps {
 export interface EditorToolbarState {
   /** Whether the preview/edit mode toggle applies (markdown / html / jsonl). */
   modes: boolean
-  mode: 'preview' | 'edit'
+  mode: 'preview' | 'live' | 'edit'
+  /** Markdown only: the header offers a live-preview mode between the other two. */
+  live?: boolean
   dirty: boolean
   /** Whether saving applies (an editable document was loaded). */
   editable: boolean
@@ -438,7 +440,7 @@ export interface EditorToolbarState {
 
 /** The commands the host's merged-mode header sends back to the viewer. */
 export interface EditorToolbarControls {
-  setMode(mode: 'preview' | 'edit'): void
+  setMode(mode: 'preview' | 'live' | 'edit'): void
   save(): void
   /**
    * Open the viewer's find panel (the header's magnifier). OPTIONAL: a viewer

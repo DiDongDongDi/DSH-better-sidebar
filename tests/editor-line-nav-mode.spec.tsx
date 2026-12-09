@@ -333,9 +333,12 @@ describe('markdown preview mode keyboard focus', () => {
     try {
       await settle()
       const preview = modeButton(view.container, 'Preview')
+      const live = modeButton(view.container, 'Live')
       const edit = modeButton(view.container, 'Edit')
       preview.focus()
       act(() => { preview.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })) })
+      expect(document.activeElement).toBe(live)
+      act(() => { live.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })) })
       expect(editing(view.container)).toBe(true)
       expect(document.activeElement).toBe(edit)
       act(() => { edit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })) })

@@ -27,3 +27,16 @@ export function markdownPreviewSource(source: string): string {
   }
   return source
 }
+
+/**
+ * The leading closed YAML frontmatter span, including its closing delimiter
+ * and the newline after it. `null` when {@link markdownPreviewSource} would
+ * leave the text unchanged. Offsets are into `source` (the editor document).
+ */
+export function markdownFrontmatterSpan(source: string): { from: number; to: number } | null {
+  const body = markdownPreviewSource(source)
+  if (body === source) return null
+  const to = source.length - body.length
+  if (to <= 0 || source.slice(to) !== body) return null
+  return { from: 0, to }
+}

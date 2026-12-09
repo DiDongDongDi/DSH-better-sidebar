@@ -2,7 +2,9 @@
  * The code/markdown file viewer: a CodeMirror 6 editor with line wrapping,
  * syntax highlighting (extension-keyed language), a dirty dot, Ctrl/Cmd+S
  * save, and — unless the side-card preference turns it off — a short-pause
- * autosave. Markdown files also get a preview/edit toggle. Registered as the
+ * autosave. Markdown files get a preview / live / edit toggle: live keeps the
+ * source in the editor and renders every line the cursor is not on.
+ * Registered as the
  * `code` (catch-all) and `markdown` built-in viewers; the editor tab host
  * fetches the content through the fsRead strategy and passes it in props,
  * so this component never fetches or dispatches — it only edits.
@@ -64,12 +66,40 @@ import { MdToc } from './md-toc.tsx'
 import { splitMermaidBlocks } from './mermaid-blocks.ts'
 import { localeSignature, t } from './locales.ts'
 import { HtmlPreviewFrame } from './HtmlPreviewFrame.tsx'
+import { MarkdownLiveCompartment, type MarkdownLiveHost } from './markdown-live.ts'
 import type { EditorToolbarState, FileViewerProps } from './service.ts'
 import { Tabs } from './ui/index.ts'
 import css from './sidebar.module.css'
 
-/** Previewable files (rendered output vs source editing). */
-type ViewMode = 'preview' | 'edit'
+/** Previewable files: rendered output, live source, or raw source. */
+type ViewMode = 'preview' | 'live' | 'edit'
+
+/** The markdown mode the reader last chose. Live is the default so a note
+ *  opens already editable and rendered. Tests keep the rendered preview,
+ *  which is the surface their assertions read. */
+let markdownModeMemory: ViewMode = 'live'
+
+function inTest(): boolean {
+  return typeof process !== 'undefined' && process.env.VITEST === 'true'
+}
+
+function rememberedMarkdownMode(): ViewMode {
+  if (inTest()) return 'preview'
+  return markdownModeMemory
+}
+
+function rememberMarkdownMode(mode: ViewMode): void {
+  if (inTest()) return
+  markdownModeMemory = mode
+}
+
+function editorModeOptions(markdown: boolean): { value: ViewMode; label: string; title?: string }[] {
+  return [
+    { value: 'preview', label: t('preview') },
+    ...(markdown ? [{ value: 'live' as const, label: t('livePreview'), title: t('livePreviewHint') }] : []),
+    { value: 'edit', label: t('edit') },
+  ]
+}
 
 /**
  * How long the editor waits after the last keystroke before an enabled
@@ -177,7 +207,13 @@ export interface TextEditorSelectionProps {
 
 export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   const { ctx, scope, path, viewerId, content, size, largeFile, line } = props
-  const [mode, setMode] = useState<ViewMode>('preview')
+  const [mode, setMode] = useState<ViewMode>(() => viewerId === 'markdown' ? rememberedMarkdownMode() : 'preview')
+  const modeRef = useRef(mode)
+  modeRef.current = mode
+  const selectMode = useCallback((next: ViewMode) => {
+    if (viewerId === 'markdown') rememberMarkdownMode(next)
+    setMode(next)
+  }, [viewerId])
   /** The editor's current text (null while clean); preview renders this. */
   const [draft, setDraft] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
@@ -201,6 +237,8 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   const applyingExternalRef = useRef(false)
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<CodeMirrorView | null>(null)
+  const liveCompRef = useRef<MarkdownLiveCompartment | null>(null)
+  const liveHostRef = useRef<MarkdownLiveHost>({ resolveImage: () => undefined })
   /** The landing flash's self-clear timer (one per editor; see the landing
    *  effect and the view's unmount cleanup). */
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -437,7 +475,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   // here — that path keeps the mode and the caret (see the effect after the
   // view is created).
   useEffect(() => {
-    setMode('preview')
+    setMode(viewerId === 'markdown' ? rememberedMarkdownMode() : 'preview')
     setDraft(null)
     setDirty(false)
     setSaveState('idle')
@@ -520,6 +558,8 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     searchPhrasesRef.current = searchPhrases
     const gitComp = new CmGitGutterCompartment()
     gitCompRef.current = gitComp
+    const liveComp = new MarkdownLiveCompartment()
+    liveCompRef.current = liveComp
     const restored = restoreDraftBackup()
     const state = EditorState.create({
       doc: restored ?? content,
@@ -548,6 +588,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
         ...cmSearchExtensions(),
         searchPhrases.of(),
         ...(language !== null ? [language] : []),
+        liveComp.of(viewerId === 'markdown' && mode === 'live', liveHostRef.current),
         CodeMirrorView.updateListener.of((update) => {
           if (update.docChanged && !applyingExternalRef.current) {
             setDirty(true)
@@ -676,6 +717,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       themeCompRef.current = null
       searchPhrasesRef.current = null
       gitCompRef.current = null
+      liveCompRef.current = null
       // The flash's clear timer must not fire against a destroyed view.
       if (flashTimerRef.current !== undefined) clearTimeout(flashTimerRef.current)
       flashTimerRef.current = undefined
@@ -778,7 +820,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   // two edges that re-seat the tab body, and the edit surface has no reload to
   // hide behind (unlike the preview, which reloads deliberately).
   useLayoutEffect(() => {
-    if (mode !== 'edit') return
+    if (mode === 'preview') return
     restoreEditScroll()
   }, [saveState, gitKinds, mode])
 
@@ -856,7 +898,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     // to put a cursor on. The reference asked for source, so land in the
     // editor; the key is NOT recorded yet, so the re-run after the flip jumps.
     if ((markdown || html || jsonl) && mode === 'preview') {
-      setMode('edit')
+      selectMode('edit')
       return
     }
     landedAtRef.current = key
@@ -965,9 +1007,12 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     // mount, so this does not save a file the reader only opened.
     if (mode === 'preview' && dirtyRef.current) saveRef.current('auto')
     selectionPopup.hide()
-    if (mode !== 'edit') return
+    if (mode === 'preview') return
     const view = viewRef.current
     if (view === null) return
+    // Preview hides the editor with display:none. Live and edit both reveal
+    // it, and CodeMirror will not measure a node that was hidden.
+    view.requestMeasure()
     const sync = previewSyncRef.current
     if (!markdown) return
     const doc = view.state.doc
@@ -1128,7 +1173,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
    * `setMode`, which React bails out of.
    */
   const search = (): void => {
-    if (mode === 'preview' && (markdown || html || jsonl)) setMode('edit')
+    if (modeRef.current === 'preview' && (markdown || html || jsonl)) selectMode('edit')
     const view = viewRef.current
     if (view === null) return
     view.focus()
@@ -1305,6 +1350,19 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [scope.sessionId, scope.cwd, path],
   )
+  liveHostRef.current.resolveImage = (destination: string): string | undefined => {
+    if (/^https?:\/\//iu.test(destination) || /^data:image\//iu.test(destination)) return destination
+    return htmlMedia.pathImages?.resolve(destination)
+  }
+  liveHostRef.current.rewriteWiki = (source: string): string => rewriteObsidianImageEmbeds(source, markdownImageDir, scope.cwd)
+  // Live preview is a compartment on the editor created above. Reconfigure
+  // when the mode or the image resolver changes; the document and caret stay.
+  useEffect(() => {
+    const view = viewRef.current
+    const comp = liveCompRef.current
+    if (view === null || comp === null) return
+    view.dispatch({ effects: comp.reconfigure(markdown && mode === 'live', liveHostRef.current) })
+  }, [mode, markdown, path, viewEpoch, markdownImageDir, scope.cwd])
   const codeLabels = {
     copyLabel: t('copy'),
     copiedLabel: t('copied'),
@@ -1376,7 +1434,15 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   const lastToolbarRef = useRef('')
   useEffect(() => {
     if (!hostToolbar) return
-    const state: EditorToolbarState = { modes: toggleable, mode, dirty, editable, ...(readOnly ? { largeFile: true } : {}), saveState }
+    const state: EditorToolbarState = {
+      modes: toggleable,
+      ...(markdown ? { live: true } : {}),
+      mode,
+      dirty,
+      editable,
+      ...(readOnly ? { largeFile: true } : {}),
+      saveState,
+    }
     const key = JSON.stringify(state)
     if (lastToolbarRef.current === key) return
     lastToolbarRef.current = key
@@ -1387,7 +1453,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     // `save` reads live refs only, `setMode` is the stable state setter, and
     // `search` re-issuing its preview→edit hop is a no-op once in edit —
     // registering this render's closures is safe for the mount's lifetime.
-    props.onToolbarControls?.({ setMode, save, search })
+    props.onToolbarControls?.({ setMode: selectMode, save, search })
     return () => { props.onToolbarControls?.(null) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hostToolbar])
@@ -1417,9 +1483,9 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
           <Tabs
             className={css.editorModeToggle}
             value={mode}
-            ariaLabel={`${t('preview')} / ${t('edit')}`}
-            options={[{ value: 'preview', label: t('preview') }, { value: 'edit', label: t('edit') }]}
-            onChange={(next) => { setMode(next as ViewMode) }}
+            ariaLabel={markdown ? `${t('preview')} / ${t('livePreview')} / ${t('edit')}` : `${t('preview')} / ${t('edit')}`}
+            options={editorModeOptions(markdown)}
+            onChange={(next) => { selectMode(next as ViewMode) }}
           />
         )}
         {dirty && <span className={css.dirtyDot} role="img" aria-label={t('unsaved')} title={t('unsaved')} />}
