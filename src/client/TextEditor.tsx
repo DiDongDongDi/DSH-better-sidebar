@@ -36,6 +36,7 @@ import { hostHttpBase } from './desktop-env.ts'
 import { markdownPreviewSource } from './markdown-frontmatter.ts'
 import { markdownTaskMarkers } from './markdown-task.ts'
 import { indentMarkdownList, outdentMarkdownList } from './markdown-list.ts'
+import { toggleMarkdownBold } from './markdown-bold.ts'
 import { isNumberHeadingsShortcut, markdownSurfaceOwnsHeadingShortcut, numberMarkdownHeadings } from './markdown-headings.ts'
 import { createMarkdownPathImages } from './markdown-images.ts'
 import { rewriteObsidianImageEmbeds } from './markdown-obsidian.ts'
@@ -607,12 +608,20 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
           // than tabSize columns or CommonMark keeps it a sibling). A
           // paragraph returns false so Tab can still leave the editor.
           // `stopPropagation` only applies once the command accepts the key.
-          ...(markdown ? [{
-            key: 'Tab',
-            stopPropagation: true,
-            run: indentMarkdownList,
-            shift: outdentMarkdownList,
-          }] : []),
+          ...(markdown ? [
+            {
+              key: 'Mod-b',
+              preventDefault: true,
+              stopPropagation: true,
+              run: toggleMarkdownBold,
+            },
+            {
+              key: 'Tab',
+              stopPropagation: true,
+              run: indentMarkdownList,
+              shift: outdentMarkdownList,
+            },
+          ] : []),
           ...defaultKeymap,
           ...historyKeymap,
         ]),
