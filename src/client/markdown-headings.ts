@@ -139,7 +139,41 @@ export function numberMarkdownHeadingsText(source: string): string {
   return lines.join('\n')
 }
 
-/** CodeMirror command for `Mod-Alt-u`: number all markdown headings in-place. */
+/**
+ * `Cmd+Opt+U` / `Ctrl+Alt+U`.
+ *
+ * Match `event.code`, not `event.key`. On macOS, Option rewrites `event.key`
+ * (often to `"Dead"`), so a CodeMirror binding of `Mod-Alt-u` never runs and
+ * Chrome opens view-source.
+ */
+export function isNumberHeadingsShortcut(event: Pick<KeyboardEvent, 'code' | 'altKey' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'repeat'>): boolean {
+  if (event.repeat || event.shiftKey || !event.altKey) return false
+  if (!(event.metaKey || event.ctrlKey)) return false
+  return event.code === 'KeyU'
+}
+
+/** The open markdown surface should take the shortcut instead of the browser. */
+export function markdownSurfaceOwnsHeadingShortcut(
+  event: KeyboardEvent,
+  surface: HTMLElement | null,
+): boolean {
+  if (surface === null || !surface.isConnected) return false
+  const target = event.target
+  if (target instanceof Node && surface.contains(target)) return true
+  if (surface.getClientRects().length === 0) return false
+  const active = document.activeElement
+  if (active instanceof HTMLElement && active !== document.body && surface.contains(active)) return true
+  if (active instanceof HTMLElement && active !== document.body) {
+    const editable = active.isContentEditable
+      || active.tagName === 'INPUT'
+      || active.tagName === 'TEXTAREA'
+      || active.tagName === 'SELECT'
+    if (editable) return false
+  }
+  return true
+}
+
+/** CodeMirror command: number all markdown headings in-place. */
 export function numberMarkdownHeadings(view: EditorView): boolean {
   const doc = view.state.doc
   const lines: string[] = []

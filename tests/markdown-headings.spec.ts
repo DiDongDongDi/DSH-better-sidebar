@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { numberMarkdownHeadings, numberMarkdownHeadingsText } from '../src/client/markdown-headings.ts'
+import { isNumberHeadingsShortcut, markdownSurfaceOwnsHeadingShortcut, numberMarkdownHeadings, numberMarkdownHeadingsText } from '../src/client/markdown-headings.ts'
 
 describe('markdown-headings', () => {
   it('numbers nested headings with trailing dots', () => {
@@ -126,6 +126,35 @@ describe('markdown-headings', () => {
       '#### 1.1.1. 三级',
       '### 1.2. 二级',
     ].join('\n'))
+  })
+
+  it('matches Cmd/Ctrl+Alt+U by physical key, including macOS Dead Option keys', () => {
+    const base = { altKey: true, metaKey: true, ctrlKey: false, shiftKey: false, repeat: false }
+    expect(isNumberHeadingsShortcut({ ...base, code: 'KeyU' })).toBe(true)
+    expect(isNumberHeadingsShortcut({ ...base, code: 'KeyU', metaKey: false, ctrlKey: true })).toBe(true)
+    expect(isNumberHeadingsShortcut({ ...base, code: 'KeyU', altKey: false })).toBe(false)
+    expect(isNumberHeadingsShortcut({ ...base, code: 'KeyU', shiftKey: true })).toBe(false)
+    expect(isNumberHeadingsShortcut({ ...base, code: 'KeyI' })).toBe(false)
+    expect(isNumberHeadingsShortcut({ ...base, code: 'KeyU', repeat: true })).toBe(false)
+  })
+
+  it('claims the shortcut for the open markdown surface and leaves other editors alone', () => {
+    const surface = document.createElement('div')
+    const child = document.createElement('div')
+    surface.append(child)
+    document.body.append(surface)
+    const outside = document.createElement('div')
+    outside.hidden = true
+    document.body.append(outside)
+
+    child.addEventListener('keydown', (event) => {
+      expect(markdownSurfaceOwnsHeadingShortcut(event, surface)).toBe(true)
+      expect(markdownSurfaceOwnsHeadingShortcut(event, outside)).toBe(false)
+    })
+    child.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyU', metaKey: true, altKey: true, bubbles: true, cancelable: true }))
+
+    surface.remove()
+    outside.remove()
   })
 
   it('updates a CodeMirror EditorView in-place via numberMarkdownHeadings', () => {

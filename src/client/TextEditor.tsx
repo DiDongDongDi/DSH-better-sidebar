@@ -36,7 +36,7 @@ import { hostHttpBase } from './desktop-env.ts'
 import { markdownPreviewSource } from './markdown-frontmatter.ts'
 import { markdownTaskMarkers } from './markdown-task.ts'
 import { indentMarkdownList, outdentMarkdownList } from './markdown-list.ts'
-import { numberMarkdownHeadings } from './markdown-headings.ts'
+import { isNumberHeadingsShortcut, markdownSurfaceOwnsHeadingShortcut, numberMarkdownHeadings } from './markdown-headings.ts'
 import { createMarkdownPathImages } from './markdown-images.ts'
 import { rewriteObsidianImageEmbeds } from './markdown-obsidian.ts'
 import { rewriteLocalMarkdownLinks } from './markdown-navigation.ts'
@@ -612,12 +612,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
             stopPropagation: true,
             run: indentMarkdownList,
             shift: outdentMarkdownList,
-          }, ...(!readOnly ? [{
-            key: 'Mod-Alt-u',
-            preventDefault: true,
-            stopPropagation: true,
-            run: numberMarkdownHeadings,
-          }] : [])] : []),
+          }] : []),
           ...defaultKeymap,
           ...historyKeymap,
         ]),
@@ -1319,23 +1314,23 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     }
   }, [markdown, mode, previewText, saveState, taskBind])
 
-  // Allow Cmd+Opt+U / Ctrl+Alt+U to number markdown headings while in preview mode too.
+  // Cmd+Opt+U / Ctrl+Alt+U. Capture + event.code, so macOS Option (which turns
+  // event.key into "Dead") cannot fall through to Chrome's view-source.
   useEffect(() => {
-    if (!markdown || readOnly || mode !== 'preview') return
+    if (!markdown || readOnly) return
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (!(event.metaKey || event.ctrlKey) || !event.altKey || event.shiftKey) return
-      if (event.code !== 'KeyU' && event.key.toLowerCase() !== 'u') return
-      const root = mdRef.current
+      if (!isNumberHeadingsShortcut(event)) return
       const view = viewRef.current
-      if (root === null || root.offsetParent === null || view === null) return
+      const surface = modeRef.current === 'preview' ? mdRef.current : hostRef.current
+      if (view === null || !markdownSurfaceOwnsHeadingShortcut(event, surface)) return
       event.preventDefault()
-      event.stopPropagation()
+      event.stopImmediatePropagation()
       numberMarkdownHeadings(view)
-      setDraft(view.state.doc.toString())
+      if (modeRef.current === 'preview') setDraft(view.state.doc.toString())
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => { window.removeEventListener('keydown', onKeyDown, true) }
-  }, [markdown, readOnly, mode])
+  }, [markdown, readOnly])
   /** md/mermaid block split for the preview (mermaid fences lift out). Split
    *  only in preview mode: edit-mode keystrokes must not re-scan the source. */
   const mdBlocks = useMemo(
