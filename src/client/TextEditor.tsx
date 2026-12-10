@@ -39,6 +39,7 @@ import { indentMarkdownList, outdentMarkdownList } from './markdown-list.ts'
 import { toggleMarkdownBold } from './markdown-bold.ts'
 import { extractMarkdownOutline, isNumberHeadingsShortcut, markdownSurfaceOwnsHeadingShortcut, numberMarkdownHeadings, type MarkdownOutlineEntry } from './markdown-headings.ts'
 import { createMarkdownPathImages } from './markdown-images.ts'
+import { createMarkdownImagePasteExtension } from './markdown-paste-image.ts'
 import { rewriteObsidianImageEmbeds } from './markdown-obsidian.ts'
 import { rewriteLocalMarkdownLinks } from './markdown-navigation.ts'
 import { languageForPath } from './lang.ts'
@@ -594,6 +595,15 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
         ...cmSearchExtensions(),
         searchPhrases.of(),
         ...(language !== null ? [language] : []),
+        ...(markdown ? [
+          createMarkdownImagePasteExtension({
+            getScope: () => scope,
+            getImageDir: () => props.store.getSnapshot().prefs.markdownImageDir,
+            isReadOnly: () => readOnly,
+            uploadFile: (s, dir, relativePath, body) => api.uploadFile(s, dir, relativePath, body),
+            onError: () => { setSaveState('failed') },
+          }),
+        ] : []),
         liveComp.of(viewerId === 'markdown' && mode === 'live', liveHostRef.current),
         CodeMirrorView.updateListener.of((update) => {
           if (update.docChanged) {
