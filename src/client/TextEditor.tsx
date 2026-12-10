@@ -36,6 +36,7 @@ import { hostHttpBase } from './desktop-env.ts'
 import { markdownPreviewSource } from './markdown-frontmatter.ts'
 import { markdownTaskMarkers } from './markdown-task.ts'
 import { indentMarkdownList, outdentMarkdownList } from './markdown-list.ts'
+import { numberMarkdownHeadings } from './markdown-headings.ts'
 import { createMarkdownPathImages } from './markdown-images.ts'
 import { rewriteObsidianImageEmbeds } from './markdown-obsidian.ts'
 import { rewriteLocalMarkdownLinks } from './markdown-navigation.ts'
@@ -611,7 +612,12 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
             stopPropagation: true,
             run: indentMarkdownList,
             shift: outdentMarkdownList,
-          }] : []),
+          }, ...(!readOnly ? [{
+            key: 'Mod-Alt-u',
+            preventDefault: true,
+            stopPropagation: true,
+            run: numberMarkdownHeadings,
+          }] : [])] : []),
           ...defaultKeymap,
           ...historyKeymap,
         ]),
@@ -1312,6 +1318,24 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       }
     }
   }, [markdown, mode, previewText, saveState, taskBind])
+
+  // Allow Cmd+Opt+U / Ctrl+Alt+U to number markdown headings while in preview mode too.
+  useEffect(() => {
+    if (!markdown || readOnly || mode !== 'preview') return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.metaKey || event.ctrlKey) || !event.altKey || event.shiftKey) return
+      if (event.code !== 'KeyU' && event.key.toLowerCase() !== 'u') return
+      const root = mdRef.current
+      const view = viewRef.current
+      if (root === null || root.offsetParent === null || view === null) return
+      event.preventDefault()
+      event.stopPropagation()
+      numberMarkdownHeadings(view)
+      setDraft(view.state.doc.toString())
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => { window.removeEventListener('keydown', onKeyDown, true) }
+  }, [markdown, readOnly, mode])
   /** md/mermaid block split for the preview (mermaid fences lift out). Split
    *  only in preview mode: edit-mode keystrokes must not re-scan the source. */
   const mdBlocks = useMemo(
