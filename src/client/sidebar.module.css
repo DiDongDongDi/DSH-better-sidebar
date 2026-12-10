@@ -1762,6 +1762,15 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
   background: var(--dsw-alias-bg-base);
 }
 
+.editorCmWrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .editorCm {
   flex: 1;
   min-height: 0;
@@ -2526,6 +2535,18 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
 .tocBar {
   position: sticky;
   top: 0;
+  z-index: 7;
+  display: flex;
+  justify-content: flex-end;
+  height: 0;
+  pointer-events: none;
+}
+
+.tocBarOverlay {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  left: 0;
   z-index: 7;
   display: flex;
   justify-content: flex-end;

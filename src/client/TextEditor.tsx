@@ -37,7 +37,7 @@ import { markdownPreviewSource } from './markdown-frontmatter.ts'
 import { markdownTaskMarkers } from './markdown-task.ts'
 import { indentMarkdownList, outdentMarkdownList } from './markdown-list.ts'
 import { toggleMarkdownBold } from './markdown-bold.ts'
-import { isNumberHeadingsShortcut, markdownSurfaceOwnsHeadingShortcut, numberMarkdownHeadings } from './markdown-headings.ts'
+import { extractMarkdownOutline, isNumberHeadingsShortcut, markdownSurfaceOwnsHeadingShortcut, numberMarkdownHeadings, type MarkdownOutlineEntry } from './markdown-headings.ts'
 import { createMarkdownPathImages } from './markdown-images.ts'
 import { rewriteObsidianImageEmbeds } from './markdown-obsidian.ts'
 import { rewriteLocalMarkdownLinks } from './markdown-navigation.ts'
@@ -64,7 +64,7 @@ import { LazyMermaidMarkdown, MarkdownDocument, type MarkdownHtmlMedia } from '.
 import { LargeFileView } from './LargeFileView.tsx'
 import { useImageMarkdownSource } from './image-markdown-source.tsx'
 import { useMarkdownSurface } from './use-markdown-surface.ts'
-import { MdToc } from './md-toc.tsx'
+import { MdToc, type TocOutlineItem } from './md-toc.tsx'
 import { splitMermaidBlocks } from './mermaid-blocks.ts'
 import { localeSignature, t } from './locales.ts'
 import { HtmlPreviewFrame } from './HtmlPreviewFrame.tsx'
@@ -241,6 +241,10 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   const viewRef = useRef<CodeMirrorView | null>(null)
   const liveCompRef = useRef<MarkdownLiveCompartment | null>(null)
   const liveHostRef = useRef<MarkdownLiveHost>({ resolveImage: () => undefined })
+  const [liveTocItems, setLiveTocItems] = useState<MarkdownOutlineEntry[]>([])
+  const liveTocSigRef = useRef('')
+  const liveTocTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const refreshLiveTocRef = useRef<() => void>(() => {})
   /** The landing flash's self-clear timer (one per editor; see the landing
    *  effect and the view's unmount cleanup). */
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -592,10 +596,16 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
         ...(language !== null ? [language] : []),
         liveComp.of(viewerId === 'markdown' && mode === 'live', liveHostRef.current),
         CodeMirrorView.updateListener.of((update) => {
-          if (update.docChanged && !applyingExternalRef.current) {
-            setDirty(true)
-            scheduleDraftBackup(scope.sessionId, path)
-            scheduleAutoSave()
+          if (update.docChanged) {
+            if (!applyingExternalRef.current) {
+              setDirty(true)
+              scheduleDraftBackup(scope.sessionId, path)
+              scheduleAutoSave()
+            }
+            if (markdown && modeRef.current === 'live') {
+              clearTimeout(liveTocTimerRef.current)
+              liveTocTimerRef.current = setTimeout(() => { refreshLiveTocRef.current() }, 150)
+            }
           }
         }),
         keymap.of([
@@ -1391,6 +1401,40 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     if (view === null || comp === null) return
     view.dispatch({ effects: comp.reconfigure(markdown && mode === 'live', liveHostRef.current) })
   }, [mode, markdown, path, viewEpoch, markdownImageDir, scope.cwd])
+
+  refreshLiveTocRef.current = () => {
+    const view = viewRef.current
+    if (!markdown || modeRef.current !== 'live' || view === null) return
+    const doc = view.state.doc
+    const lines: string[] = []
+    for (let i = 1; i <= doc.lines; i++) {
+      lines.push(doc.line(i).text)
+    }
+    const next = extractMarkdownOutline(lines)
+    const sig = next.map((e) => `${e.level}:${e.lineNumber}:${e.text}`).join('\n')
+    if (sig === liveTocSigRef.current) return
+    liveTocSigRef.current = sig
+    setLiveTocItems(next)
+  }
+
+  useEffect(() => {
+    clearTimeout(liveTocTimerRef.current)
+    if (!markdown || mode !== 'live') return
+    refreshLiveTocRef.current()
+    return () => { clearTimeout(liveTocTimerRef.current) }
+  }, [markdown, mode, path, viewEpoch, taskBind, content])
+
+  const jumpToLiveHeading = useCallback((item: TocOutlineItem) => {
+    const view = viewRef.current
+    if (view === null || item.lineNumber === undefined) return
+    const lineNum = Math.min(Math.max(1, item.lineNumber), view.state.doc.lines)
+    const line = view.state.doc.line(lineNum)
+    view.dispatch({
+      selection: { anchor: line.from },
+      effects: CodeMirrorView.scrollIntoView(line.from, { y: 'start', yMargin: 12 }),
+    })
+    view.focus()
+  }, [])
   const codeLabels = {
     copyLabel: t('copy'),
     copiedLabel: t('copied'),
@@ -1584,11 +1628,16 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
               </button>
             </div>
           )}
-          <div
-            className={clsx(css.editorCm, showingPreview && css.editorCmHidden)}
-            ref={hostRef}
-            onMouseUp={handleLiveMouseUp}
-          />
+          <div className={clsx(css.editorCmWrap, showingPreview && css.editorCmHidden)}>
+            {markdown && mode === 'live' && (
+              <MdToc overlay items={liveTocItems} onSelect={jumpToLiveHeading} />
+            )}
+            <div
+              className={css.editorCm}
+              ref={hostRef}
+              onMouseUp={handleLiveMouseUp}
+            />
+          </div>
         </>
       )}
       {jsonl && mode === 'preview' && (

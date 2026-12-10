@@ -173,6 +173,45 @@ export function markdownSurfaceOwnsHeadingShortcut(
   return true
 }
 
+export interface MarkdownOutlineEntry {
+  level: number
+  text: string
+  /** 1-based line number in the markdown document. */
+  lineNumber: number
+}
+
+/**
+ * Strip optional ATX closing hashes and lightweight inline markdown markers
+ * so outline entries match what the rendered preview shows.
+ */
+function cleanHeadingText(rawTitle: string): string {
+  return rawTitle
+    .replace(/[ \t]+#+[ \t]*$/, '')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/(\*|_)(.*?)\1/g, '$2')
+    .replace(/~~(.*?)~~/g, '$1')
+    .trim()
+}
+
+/** Extract outline entries from markdown source text or lines. */
+export function extractMarkdownOutline(source: string | readonly string[]): MarkdownOutlineEntry[] {
+  const lines = typeof source === 'string' ? source.split(/\r?\n/) : source
+  const entries: MarkdownOutlineEntry[] = []
+  for (const heading of scanHeadings(lines)) {
+    const text = cleanHeadingText(heading.rawTitle)
+    if (text === '') continue
+    entries.push({
+      level: heading.level,
+      text,
+      lineNumber: heading.lineIndex + 1,
+    })
+  }
+  return entries
+}
+
 /** CodeMirror command: number all markdown headings in-place. */
 export function numberMarkdownHeadings(view: EditorView): boolean {
   const doc = view.state.doc

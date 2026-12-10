@@ -30,7 +30,14 @@ export const TOC_MIN_HEADINGS = 3
 interface TocEntry {
   level: number
   text: string
-  el: HTMLElement
+  el?: HTMLElement
+  lineNumber?: number
+}
+
+export interface TocOutlineItem {
+  level: number
+  text: string
+  lineNumber?: number
 }
 
 /** The signature used to skip no-op rescans (identity-safe setState guard). */
@@ -38,14 +45,26 @@ function signatureOf(entries: readonly TocEntry[]): string {
   return entries.map((entry) => `${entry.level}:${entry.text}`).join('\n')
 }
 
-export function MdToc({ scopeSelector }: { readonly scopeSelector?: string } = {}): ReactNode {
+export interface MdTocProps {
+  readonly scopeSelector?: string
+  /** Externally supplied outline items (e.g. CodeMirror live mode). */
+  readonly items?: readonly TocOutlineItem[]
+  /** Jump handler when `items` are externally supplied. */
+  readonly onSelect?: (item: TocOutlineItem) => void
+  /** Pin via absolute positioning inside a non-scrolling wrapper (e.g. editor host). */
+  readonly overlay?: boolean
+}
+
+export function MdToc({ scopeSelector, items, onSelect, overlay }: MdTocProps = {}): ReactNode {
   const barRef = useRef<HTMLDivElement>(null)
-  const [entries, setEntries] = useState<TocEntry[]>([])
+  const [domEntries, setDomEntries] = useState<TocEntry[]>([])
   const [open, setOpen] = useState(false)
   const signatureRef = useRef('')
-  const elementsRef = useRef<readonly HTMLElement[]>([])
+  const elementsRef = useRef<readonly (HTMLElement | undefined)[]>([])
+  const isExternal = items !== undefined
 
   useLayoutEffect(() => {
+    if (isExternal) return
     // The bar's own host ref is attached before this effect runs; the scroll
     // container is its parent by the mount contract above.
     const container = barRef.current?.parentElement ?? null
@@ -66,13 +85,13 @@ export function MdToc({ scopeSelector }: { readonly scopeSelector?: string } = {
         && found.every((entry, index) => entry.el === elementsRef.current[index])) return
       elementsRef.current = found.map(entry => entry.el)
       signatureRef.current = signature
-      setEntries(found)
+      setDomEntries(found)
     }
     scan()
     const observer = new MutationObserver(() => { scan() })
     observer.observe(container, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden'] })
     return () => { observer.disconnect() }
-  }, [scopeSelector])
+  }, [isExternal, scopeSelector])
 
   // Esc closes the popover (the panel is a sibling of the button, so focus
   // stays wherever the user came from — a document listener is the simplest).
@@ -102,10 +121,21 @@ export function MdToc({ scopeSelector }: { readonly scopeSelector?: string } = {
     }
   }, [open])
 
+  const entries: readonly TocEntry[] = items ?? domEntries
+
   const jump = (entry: TocEntry): void => {
-    entry.el.closest('details:not([open])')?.setAttribute('open', '')
-    entry.el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (isExternal) {
+      onSelect?.(entry)
+      setOpen(false)
+      return
+    }
     const el = entry.el
+    if (el === undefined) {
+      setOpen(false)
+      return
+    }
+    el.closest('details:not([open])')?.setAttribute('open', '')
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
     const flash = css.tocFlash
     if (flash !== undefined) {
       el.classList.add(flash)
@@ -116,7 +146,7 @@ export function MdToc({ scopeSelector }: { readonly scopeSelector?: string } = {
 
   const showOutline = entries.length >= TOC_MIN_HEADINGS
   return (
-    <div className={css.tocBar} ref={barRef}>
+    <div className={overlay ? css.tocBarOverlay : css.tocBar} ref={barRef}>
       {open && showOutline && (
         <div className={css.tocPanel} data-dsh-md-toc-panel>
           {entries.map((entry, index) => (

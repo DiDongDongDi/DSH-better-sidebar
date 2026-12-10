@@ -208,3 +208,32 @@ it('outlines only the requested body scope, never comment headings', async () =>
   expect([...host.querySelectorAll('[data-dsh-md-toc-panel] button')].map(item => item.textContent)).toEqual(['Body one', 'Body two', 'Body three'])
   await unmount(root)
 })
+
+it('renders external outline items and invokes onSelect on jump (live mode)', async () => {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  const selected: Array<{ level: number; text: string; lineNumber?: number }> = []
+  const items = [
+    { level: 1, text: '1. 目标', lineNumber: 1 },
+    { level: 2, text: '2. 当前故障处理流程', lineNumber: 10 },
+    { level: 3, text: '2.1 告警分发', lineNumber: 20 },
+  ]
+  await act(async () => {
+    root.render(createElement(MdToc, {
+      overlay: true,
+      items,
+      onSelect: (item) => { selected.push(item) },
+    }))
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+  const button = host.querySelector<HTMLButtonElement>('[data-dsh-md-toc]')
+  expect(button).not.toBeNull()
+  await act(async () => { button!.click() })
+  const buttons = [...host.querySelectorAll<HTMLButtonElement>('[data-dsh-md-toc-panel] button')]
+  expect(buttons.map(item => item.textContent)).toEqual(['1. 目标', '2. 当前故障处理流程', '2.1 告警分发'])
+  await act(async () => { buttons[1]!.click() })
+  expect(selected).toEqual([{ level: 2, text: '2. 当前故障处理流程', lineNumber: 10 }])
+  expect(host.querySelector('[data-dsh-md-toc-panel]')).toBeNull()
+  await unmount(root)
+})
