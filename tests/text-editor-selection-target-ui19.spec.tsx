@@ -159,7 +159,7 @@ it('inserts a long editor selection as a compact chip payload without file appea
   expect(payload.reference).not.toHaveProperty('appearance')
 })
 
-it('keeps the CodeMirror action menu open when focus moves into its controls', async () => {
+it('keeps focus in CodeMirror on selection and keeps the action menu open when focus moves into its controls', async () => {
   vi.spyOn(EditorView.prototype, 'coordsAtPos').mockReturnValue({ left: 40, right: 240, top: 100, bottom: 120 })
   const ctx = context()
   root = renderRoot(createElement(TextEditor, {
@@ -174,5 +174,36 @@ it('keeps the CodeMirror action menu open when focus moves into its controls', a
   await flush()
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 40)) })
   expect(document.querySelector('[data-clue-selection-menu]')).not.toBeNull()
-  expect(document.activeElement?.getAttribute('data-clue-selection-action')).toBe('rewrite')
+  expect(host.contains(document.activeElement)).toBe(true)
+  const rewrite = document.querySelector<HTMLButtonElement>('[data-clue-selection-action="rewrite"]')!
+  act(() => { rewrite.focus() })
+  await flush()
+  expect(document.querySelector('[data-clue-selection-menu]')).not.toBeNull()
+  expect(document.activeElement).toBe(rewrite)
+})
+
+it('keeps focus in the markdown editor after selecting text so Cmd+B can toggle bold', async () => {
+  vi.spyOn(EditorView.prototype, 'coordsAtPos').mockReturnValue({ left: 40, right: 240, top: 100, bottom: 120 })
+  const ctx = context()
+  root = renderRoot(createElement(TextEditor, {
+    ...fileProps(ctx, '/repo/note.md'), toolbar: 'self', content: '你好世界', scope: { sessionId: 's', cwd: '/repo' },
+    resolveSelectionTarget: () => target(ctx, 's', '/repo/note.md'),
+  }))
+  await flush()
+  const liveButton = [...root.container.querySelectorAll<HTMLButtonElement>('button')].find(button => /live/iu.test(button.textContent ?? ''))!
+  expect(liveButton).toBeDefined()
+  act(() => { liveButton.click() })
+  await flush()
+  const host = root.container.querySelector<HTMLElement>('.cm-editor')!
+  const editor = EditorView.findFromDOM(host)!
+  expect(editor).toBeDefined()
+  act(() => { editor.focus(); editor.dispatch({ selection: { anchor: 0, head: 1 } }) })
+  await flush()
+  expect(document.querySelector('[data-clue-selection-menu]')).not.toBeNull()
+  expect(host.contains(document.activeElement)).toBe(true)
+  act(() => {
+    editor.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true, cancelable: true }))
+  })
+  await flush()
+  expect(editor.state.doc.toString()).toBe('**你**好世界')
 })

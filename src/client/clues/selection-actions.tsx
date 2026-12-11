@@ -296,6 +296,12 @@ interface SelectionActionMenuProps {
   onClose?(): void
   /** The hook's whole-surface ref, so its outside-click guard keeps the menu. */
   readonly containerRef?: MutableRefObject<HTMLElement | null>
+  /**
+   * Whether mounting the menu moves focus onto its first button. True by
+   * default for read-only surfaces; editable editors pass `false` so
+   * selecting text keeps keyboard focus in the editor (e.g. `Cmd+B`, typing).
+   */
+  readonly autoFocus?: boolean
 }
 
 /**
@@ -325,8 +331,9 @@ export function SelectionActionMenu(props: SelectionActionMenuProps): ReactNode 
   }
   useEffect(() => () => { controller.current?.abort() }, [])
   useEffect(() => {
+    if (props.autoFocus === false && translation === null && !menuRef.current?.contains(document.activeElement)) return
     menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
-  }, [translation])
+  }, [translation, props.autoFocus])
   const closeSubmenu = useCallback((): void => {
     if (flyoutRef.current?.contains(document.activeElement)) rewriteRef.current?.focus({ preventScroll: true })
     setSubmenu(false)

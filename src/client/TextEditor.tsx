@@ -1776,6 +1776,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
               onInsert={selectionActionInsert}
               onClose={() => { selectionPopup.hide() }}
               containerRef={selectionPopup.popupRef}
+              autoFocus={showingPreview}
             />
           : <SelectionActionMenu
               sessionId={scope.sessionId}
@@ -1788,6 +1789,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
               onInsert={selectionActionInsert}
               onClose={() => { selectionPopup.hide() }}
               containerRef={selectionPopup.popupRef}
+              autoFocus={showingPreview}
             />,
         document.body,
       )}
