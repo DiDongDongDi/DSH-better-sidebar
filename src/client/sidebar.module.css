@@ -2901,6 +2901,17 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
   cursor: grab;
 }
 
+/* Transparent SVGs (diagrams, draw.io exports) become unreadable over the
+   translucent backdrop; give them an opaque white canvas that scales and
+   pans with the image. */
+.imagePreviewImageSvg {
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 16px;
+  box-sizing: border-box;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+}
+
 .imagePreviewHint {
   position: absolute;
   bottom: 16px;

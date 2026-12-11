@@ -211,6 +211,30 @@ export interface ImagePreviewOptions {
   excalidrawEdit?: (target: ImagePreviewTarget) => Promise<ImageEditAction | null>
 }
 
+/** Whether an image URL points to an SVG (direct path, query `path=`, or data URI). */
+export function isSvgImageSource(src: string): boolean {
+  const trimmed = src.trim()
+  if (trimmed === '') return false
+  if (/^data:image\/svg\+xml\b/i.test(trimmed)) return true
+  try {
+    const url = new URL(trimmed, 'http://local.invalid')
+    const endsWithSvg = (value: string): boolean => {
+      try {
+        return /\.svg$/i.test(decodeURIComponent(value))
+      } catch {
+        return /\.svg$/i.test(value)
+      }
+    }
+    if (endsWithSvg(url.pathname)) return true
+    for (const value of url.searchParams.values()) {
+      if (endsWithSvg(value)) return true
+    }
+  } catch {
+    return /\.svg(?:$|[?#])/i.test(trimmed)
+  }
+  return false
+}
+
 /**
  * Mount one fullscreen image preview on `document.body`. The image is re-used
  * from its authored URL (no request of our own), framed to fit the viewport,
@@ -245,7 +269,11 @@ export function openImagePreview(target: ImagePreviewTarget, opts: ImagePreviewO
   overlay.appendChild(stage)
 
   const image = doc.createElement('img')
-  image.className = css.imagePreviewImage ?? ''
+  const svgImage = isSvgImageSource(target.src)
+  image.className = svgImage
+    ? `${css.imagePreviewImage ?? ''} ${css.imagePreviewImageSvg ?? ''}`.trim()
+    : (css.imagePreviewImage ?? '')
+  if (svgImage) image.setAttribute('data-dsh-image-preview-svg', '')
   image.alt = target.alt
   image.draggable = false
   image.src = target.src

@@ -26,6 +26,7 @@ import {
   IMAGE_PREVIEW_ATTR,
   conversationImageTarget,
   imagePreviewTarget,
+  isSvgImageSource,
   openImagePreview,
   registerImagePreview,
   wheelZoomFactor,
@@ -351,5 +352,27 @@ describe('openImagePreview', () => {
     await Promise.resolve()
     expect(document.body.querySelector('[data-dsh-drawio-edit]')).toBeNull()
     broken()
+  })
+
+  it('detects SVG sources and marks the preview image for a white backdrop', () => {
+    expect(isSvgImageSource('https://example.com/chart.svg')).toBe(true)
+    expect(isSvgImageSource('https://example.com/chart.SVG?v=1')).toBe(true)
+    expect(isSvgImageSource('http://localhost:3080/sidebar/file?sessionId=s1&path=images%2Fdiagram.drawio.svg')).toBe(true)
+    expect(isSvgImageSource('data:image/svg+xml;utf8,<svg/>')).toBe(true)
+    expect(isSvgImageSource(SRC)).toBe(false)
+    expect(isSvgImageSource('')).toBe(false)
+
+    const closeSvg = openImagePreview({
+      src: 'http://localhost:3080/sidebar/file?sessionId=s1&path=images%2Fdiagram.drawio.svg',
+      alt: 'diagram',
+    })
+    const svgImg = overlay()?.querySelector('img')
+    expect(svgImg?.hasAttribute('data-dsh-image-preview-svg')).toBe(true)
+    closeSvg()
+
+    const closePng = openImagePreview({ src: SRC, alt: 'diagram' })
+    const pngImg = overlay()?.querySelector('img')
+    expect(pngImg?.hasAttribute('data-dsh-image-preview-svg')).toBe(false)
+    closePng()
   })
 })
