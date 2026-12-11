@@ -12,6 +12,7 @@ import { MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Context } from '../../context-types.ts'
 import { addressBaseOf, resolveAddressPath } from '../address-base.ts'
 import { appendToDraft, directoryMention, insertFileReference } from '../conversation-draft.ts'
+import { isFavoriteFile, toggleFavoriteFile } from '../favorite-files.ts'
 import { t } from '../locales.ts'
 import { isAbsolutePath } from '../paths.ts'
 import { splitTrailingLineSpec } from '../path-line.ts'
@@ -119,15 +120,28 @@ export function TabReferenceMenuItem(props: TabReferenceMenuItemProps): ReactNod
   const mention = tabMentionPath(tab.contentId, id => addressBaseOf(ctx, id))
   if (mention === undefined) return null
   const isDir = directoryTab(records, sessionId, tab.id)
+  const favorited = !isDir && isFavoriteFile(mention.path)
   return (
-    <MenuItemButton
-      separatorBefore
-      onSelect={() => {
-        dismiss()
-        referenceOpenedTab(ctx, sessionId, tab.contentId, isDir)
-      }}
-    >
-      {t('referenceTabInChat')}
-    </MenuItemButton>
+    <>
+      <MenuItemButton
+        separatorBefore
+        onSelect={() => {
+          dismiss()
+          referenceOpenedTab(ctx, sessionId, tab.contentId, isDir)
+        }}
+      >
+        {t('referenceTabInChat')}
+      </MenuItemButton>
+      {!isDir && (
+        <MenuItemButton
+          onSelect={() => {
+            dismiss()
+            toggleFavoriteFile(mention.path)
+          }}
+        >
+          {favorited ? t('unfavoriteFile') : t('favoriteFile')}
+        </MenuItemButton>
+      )}
+    </>
   )
 }

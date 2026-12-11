@@ -54,6 +54,7 @@ import {
 import { SiCursor, SiZedindustries } from 'react-icons/si'
 import { VscFolderOpened, VscLinkExternal, VscPin, VscPinned } from 'react-icons/vsc'
 import { api, archiveBuild, archiveDownloadUrl, archiveStatus, downloadUrl, SidebarApiError, type FsEntry, type FsLevel } from './api.ts'
+import { isFavoriteFile, toggleFavoriteFile } from './favorite-files.ts'
 import { compactChain, compactLoadTargets } from './file-tree-compact.ts'
 import { DEFAULT_FILE_TREE_SORT, sortEntries, type FileTreeSort } from './file-tree-sort.ts'
 import { FS_TREES_MAX_PATHS } from '../fs-batch.ts'
@@ -2448,7 +2449,23 @@ export function FileTree(props: {
             : []),
           // Download applies to files only (the host route refuses directories).
           ...(rowMenu?.isDir === false
-            ? [{ id: 'download', label: t('download'), icon: <IconDownloadOutlineRegular size={14} /> }]
+            ? [
+                {
+                  id: 'toggle-favorite',
+                  label: isFavoriteFile(rowMenu.path) ? t('unfavoriteFile') : t('favoriteFile'),
+                  icon: (
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill={isFavoriteFile(rowMenu.path) ? 'currentColor' : 'none'} aria-hidden="true">
+                      <path
+                        d="M8 1.9l1.85 3.75 4.14.6-3 2.92.71 4.13L8 11.35 4.3 13.3l.71-4.13-3-2.92 4.14-.6L8 1.9Z"
+                        stroke="currentColor"
+                        strokeWidth="1.25"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  ),
+                },
+                { id: 'download', label: t('download'), icon: <IconDownloadOutlineRegular size={14} /> },
+              ]
             : []),
           // Directory actions: upload into, and create inside (the workspace
           // root row included).
@@ -2486,6 +2503,10 @@ export function FileTree(props: {
           }
           if (id === 'open-side') {
             onOpenFileSide?.(target.path)
+            return
+          }
+          if (id === 'toggle-favorite') {
+            toggleFavoriteFile(target.path)
             return
           }
           if (id === 'open-in-app:default') {

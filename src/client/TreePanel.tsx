@@ -23,6 +23,7 @@ import { useEffect, useMemo, useRef, useState, type InputHTMLAttributes } from '
 import clsx from 'clsx'
 import { IconChevronsUpDownOutlineRegular, IconFolderOpenRegular, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { api } from './api.ts'
+import { removeFavoriteFile, renameFavoriteFile, useFavoriteFiles } from './favorite-files.ts'
 import type { BetterSidebarService } from './service.ts'
 import { ancestorDirs } from './state.ts'
 import { FileTree } from './FileTree.tsx'
@@ -31,7 +32,7 @@ import { IconUploadOutline16 } from './icons.tsx'
 import type { OpenInApp } from './open-in-app.ts'
 import type { OpenWithTarget } from './open-with.ts'
 import { t } from './locales.ts'
-import { isWithinWorkspace, resolveSidebarPath } from './paths.ts'
+import { isWithinWorkspace, relativeTo, resolveSidebarPath } from './paths.ts'
 import { ActionButton, IconButton, LoadingIndicator, Menu, Notice, TextInput } from './ui/index.ts'
 import { UploadOverlay } from './UploadOverlay.tsx'
 import {
@@ -109,6 +110,8 @@ export function TreePanel(props: {
   const [refreshTick, setRefreshTick] = useState(0)
   const [excludeOpen, setExcludeOpen] = useState(false)
   const [excludeDraft, setExcludeDraft] = useState('')
+  const [favoritesOpen, setFavoritesOpen] = useState(false)
+  const favoritePaths = useFavoriteFiles()
   /**
    * The explorer's row order (the header's sort control). Starts at the
    * default — name order, folders first — which is the order the host already
@@ -196,7 +199,23 @@ export function TreePanel(props: {
   const folderInputProps = { webkitdirectory: '' } as InputHTMLAttributes<HTMLInputElement>
 
   const needle = query.trim()
-  const searching = needle !== ''
+  const searching = !favoritesOpen && needle !== ''
+  const workspaceFavorites = useMemo(() => {
+    const scoped = cwd === undefined
+      ? favoritePaths
+      : favoritePaths.filter(path => isWithinWorkspace(cwd, path))
+    return scoped.map(path => ({
+      path,
+      label: cwd === undefined ? path : relativeTo(cwd, path),
+    }))
+  }, [cwd, favoritePaths])
+  const filteredFavorites = useMemo(() => {
+    if (needle === '') return workspaceFavorites
+    const lower = needle.toLowerCase()
+    return workspaceFavorites.filter(
+      item => item.label.toLowerCase().includes(lower) || item.path.toLowerCase().includes(lower),
+    )
+  }, [needle, workspaceFavorites])
   // The search effect below must re-run on a CHANGED list, never on a churned
   // array identity: the prefs store hands out one stable reference per
   // document, but keying on the value is what makes that a guarantee rather
@@ -204,7 +223,7 @@ export function TreePanel(props: {
   // identity would keep the search from ever settling).
   const excludeKey = (exclude ?? []).join('\0')
   useEffect(() => {
-    if (needle === '') {
+    if (favoritesOpen || needle === '') {
       setResults(null)
       setError(null)
       return
@@ -231,7 +250,7 @@ export function TreePanel(props: {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [sessionId, cwd, needle, excludeKey])
+  }, [sessionId, cwd, needle, excludeKey, favoritesOpen])
 
   const busy = upload !== null
   /** Directory hits (the host reports them separately): a click navigates the
@@ -274,14 +293,30 @@ export function TreePanel(props: {
       <div className={css.editorTreeSearch}>
         <TextInput
           className={css.editorSearchInput}
-          aria-label={t('editorSearchPlaceholder')}
+          aria-label={favoritesOpen ? t('favoriteSearchPlaceholder') : t('editorSearchPlaceholder')}
           type="search"
           value={query}
-          placeholder={t('editorSearchPlaceholder')}
+          placeholder={favoritesOpen ? t('favoriteSearchPlaceholder') : t('editorSearchPlaceholder')}
           spellCheck={false}
           onChange={(event) => { setQuery(event.target.value) }}
         />
         <div className={css.editorTreeActions}>
+          <IconButton
+            label={t('favoriteFiles')}
+            aria-expanded={favoritesOpen}
+            active={favoritesOpen}
+            icon={(
+              <svg width="14" height="14" viewBox="0 0 16 16" fill={favoritesOpen ? 'currentColor' : 'none'} aria-hidden="true">
+                <path
+                  d="M8 1.9l1.85 3.75 4.14.6-3 2.92.71 4.13L8 11.35 4.3 13.3l.71-4.13-3-2.92 4.14-.6L8 1.9Z"
+                  stroke="currentColor"
+                  strokeWidth="1.25"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            )}
+            onClick={() => { setFavoritesOpen(open => !open) }}
+          />
           {onChangeExclude !== undefined && (
             <IconButton
               label={t('explorerExclude')}
@@ -464,6 +499,50 @@ export function TreePanel(props: {
           </>
         )}
       </div>
+      {/* Favorite files view: replaces the tree/search body while active,
+          reusing the top search input to filter favorites in place. */}
+      <div
+        className={clsx(css.explorerBody, !favoritesOpen && css.explorerHiddenPane)}
+        hidden={!favoritesOpen}
+        data-testid="favorite-files-panel"
+      >
+        {favoritesOpen && (
+          <>
+            <div className={css.favoriteFilesHeader}>
+              <span className={css.favoriteFilesTitle}>
+                {t('favoriteFiles')} ({workspaceFavorites.length})
+              </span>
+            </div>
+            {workspaceFavorites.length === 0 && (
+              <div className={css.editorSearchHint}>{t('favoriteFilesEmpty')}</div>
+            )}
+            {workspaceFavorites.length > 0 && filteredFavorites.length === 0 && (
+              <div className={css.editorSearchHint}>{t('favoriteFilesNoResults')}</div>
+            )}
+            {filteredFavorites.map((item) => (
+              <div key={item.path} className={css.favoriteFileRow}>
+                <button
+                  type="button"
+                  className={css.favoriteFileOpen}
+                  title={item.path}
+                  onClick={() => { onOpenFile(item.path) }}
+                >
+                  <span className={css.editorSearchResultLabel}>{item.label}</span>
+                </button>
+                <button
+                  type="button"
+                  className={css.favoriteFileRemove}
+                  aria-label={`${t('unfavoriteFile')} ${item.label}`}
+                  title={t('unfavoriteFile')}
+                  onClick={() => { removeFavoriteFile(item.path) }}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </>
+        )}
+      </div>
       {/* The tree stays MOUNTED while searching: its level cache and the
           directory watcher survive a query, so clearing the box is free. */}
       <FileTree
@@ -484,12 +563,18 @@ export function TreePanel(props: {
         openWithShowPluginTargets={openWithShowPluginTargets}
         exclude={exclude}
         onReferenceFile={onReferenceFile}
-        onPathRenamed={onPathRenamed}
-        onPathDeleted={onPathDeleted}
+        onPathRenamed={(oldPath, newPath) => {
+          renameFavoriteFile(oldPath, newPath)
+          onPathRenamed?.(oldPath, newPath)
+        }}
+        onPathDeleted={(deletedPath, isDir) => {
+          removeFavoriteFile(deletedPath)
+          onPathDeleted?.(deletedPath, isDir)
+        }}
         refreshTick={refreshTick}
         onUploadRequest={startUpload}
         busy={busy}
-        hidden={searching}
+        hidden={searching || favoritesOpen}
         visible={visible !== false}
         sort={sort}
         service={service}
