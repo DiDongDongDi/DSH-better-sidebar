@@ -39,6 +39,7 @@ import { isLikelyImeKey } from '../ime-guard.ts'
 import { useViewportSize } from '../breakpoints.ts'
 import { ActionButton, LoadingIndicator } from '../ui/index.ts'
 import { selectionSettingsOf, selectionPrompt, type SelectionSettings } from '../../selection-settings.ts'
+import type { MarkdownFormatAction } from '../markdown-format.ts'
 import type { ClueClientResourceInput } from './api.ts'
 import { categoryOf, clueErrorHint } from './copy.ts'
 import css from './selection-actions.module.css'
@@ -302,7 +303,30 @@ interface SelectionActionMenuProps {
    * selecting text keeps keyboard focus in the editor (e.g. `Cmd+B`, typing).
    */
   readonly autoFocus?: boolean
+  /**
+   * Optional Markdown quick-formatting handler (provided by editable Markdown
+   * surfaces). When present, renders a compact formatting toolbar at the top
+   * of the menu.
+   */
+  readonly onFormat?: (action: MarkdownFormatAction) => void
 }
+
+const MARKDOWN_FORMAT_ITEMS: readonly {
+  readonly action: MarkdownFormatAction
+  readonly symbol: string
+  readonly title: string
+  readonly style?: { readonly fontWeight?: number; readonly fontStyle?: string; readonly textDecoration?: string; readonly fontFamily?: string }
+}[] = [
+  { action: 'bold', symbol: 'B', title: '加粗 (Mod+B)', style: { fontWeight: 700 } },
+  { action: 'italic', symbol: 'I', title: '斜体 (Mod+I)', style: { fontStyle: 'italic' } },
+  { action: 'strikethrough', symbol: 'S', title: '删除线 (Mod+Shift+S)', style: { textDecoration: 'line-through' } },
+  { action: 'code', symbol: '<>', title: '代码 (Mod+E)', style: { fontFamily: 'monospace' } },
+  { action: 'blockquote', symbol: '>', title: '引用 (> / Mod+Shift+.)', style: { fontWeight: 700 } },
+  { action: 'bulletList', symbol: '•', title: '无序列表' },
+  { action: 'orderedList', symbol: '1.', title: '有序列表' },
+  { action: 'heading', symbol: 'H', title: '标题', style: { fontWeight: 700 } },
+  { action: 'link', symbol: '[]', title: '链接 (Mod+K)', style: { fontFamily: 'monospace' } },
+]
 
 /**
  * The presentational menu. Both the wrapper and the shared TextEditor render
@@ -467,7 +491,8 @@ export function SelectionActionMenu(props: SelectionActionMenuProps): ReactNode 
     onClick={() => { void run(id) }}>{label}</ActionButton>
   const canRewrite = !props.comment && props.writable !== false && workspaceId !== undefined && resource !== undefined && rewriteIds.length > 0
   const mainActions = settings.menuOrder.filter(id => !settings.disabled[id] && (id !== 'rewrite' || canRewrite))
-  if (!settings.enabled || (mainActions.length === 0 && settings.disabled.insertMain && settings.disabled.insertSide)) return null
+  const hasFormatBar = props.onFormat !== undefined
+  if (!hasFormatBar && (!settings.enabled || (mainActions.length === 0 && settings.disabled.insertMain && settings.disabled.insertSide))) return null
   // Both fixed cards stay inside the popup ref: outside-click and editor focus
   // guards must regard the flyout as part of this same selection interaction.
   return <div ref={attachRef} className={css.surface} data-selection-submenu={submenu} onKeyDown={onKeyDown}
@@ -487,7 +512,27 @@ export function SelectionActionMenu(props: SelectionActionMenuProps): ReactNode 
           }}>{t('copy')}</ActionButton>
         </div>
       </> : <>
-        {mainActions.map(id => id === 'rewrite'
+        {props.onFormat !== undefined && <div className={css.formatGroup} role="group" aria-label="Markdown format" data-markdown-format-bar>
+          {MARKDOWN_FORMAT_ITEMS.map(item => (
+            <button
+              key={item.action}
+              type="button"
+              role="menuitem"
+              className={css.formatBtn}
+              title={item.title}
+              aria-label={item.title}
+              disabled={busy !== null}
+              data-markdown-format-action={item.action}
+              style={item.style}
+              onPointerEnter={() => { grace.cancel(); closeSubmenu() }}
+              onClick={() => {
+                props.onFormat?.(item.action)
+                props.onClose?.()
+              }}
+            >{item.symbol}</button>
+          ))}
+        </div>}
+        {settings.enabled && mainActions.map(id => id === 'rewrite'
           ? <ActionButton ref={rewriteRef} key={id} role="menuitem" variant="ghost" className={css.item + ' ' + css.rewrite}
             disabled={busy !== null} data-clue-selection-action="rewrite" aria-haspopup="menu" aria-expanded={submenu} aria-controls={submenu ? flyoutId : undefined}
             onPointerEnter={event => { if (event.pointerType !== 'touch' && busy === null) openSubmenu(false) }}

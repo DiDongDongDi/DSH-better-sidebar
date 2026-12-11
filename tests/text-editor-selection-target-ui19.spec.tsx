@@ -35,7 +35,7 @@ function selectPreview(container: ParentNode): void {
   const range = document.createRange(); range.selectNodeContents(text)
   Object.defineProperty(range, 'getBoundingClientRect', { value: () => ({ left: 40, right: 240, top: 100, bottom: 120, width: 200, height: 20 }) })
   const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range)
-  act(() => { text.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })) })
+  act(() => { text.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 110 })) })
 }
 const fileProps = (ctx: Context, path: string): FileViewerProps => ({
   ctx, path, title: 'note.md', viewerId: 'markdown', content: 'Selected file text',
@@ -173,6 +173,10 @@ it('keeps focus in CodeMirror on selection and keeps the action menu open when f
   act(() => { editor.focus(); editor.dispatch({ selection: { anchor: 0, head: 8 } }) })
   await flush()
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 40)) })
+  // Plain selection does not auto-open the menu; right-click opens it.
+  expect(document.querySelector('[data-clue-selection-menu]')).toBeNull()
+  act(() => { editor.contentDOM.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 110 })) })
+  await flush()
   expect(document.querySelector('[data-clue-selection-menu]')).not.toBeNull()
   expect(host.contains(document.activeElement)).toBe(true)
   const rewrite = document.querySelector<HTMLButtonElement>('[data-clue-selection-action="rewrite"]')!
@@ -182,7 +186,7 @@ it('keeps focus in CodeMirror on selection and keeps the action menu open when f
   expect(document.activeElement).toBe(rewrite)
 })
 
-it('keeps focus in the markdown editor after selecting text so Cmd+B can toggle bold', async () => {
+it('keeps focus in the markdown editor after selecting text so Cmd+B and context-menu format actions work', async () => {
   vi.spyOn(EditorView.prototype, 'coordsAtPos').mockReturnValue({ left: 40, right: 240, top: 100, bottom: 120 })
   const ctx = context()
   root = renderRoot(createElement(TextEditor, {
@@ -199,11 +203,19 @@ it('keeps focus in the markdown editor after selecting text so Cmd+B can toggle 
   expect(editor).toBeDefined()
   act(() => { editor.focus(); editor.dispatch({ selection: { anchor: 0, head: 1 } }) })
   await flush()
-  expect(document.querySelector('[data-clue-selection-menu]')).not.toBeNull()
+  expect(document.querySelector('[data-clue-selection-menu]')).toBeNull()
   expect(host.contains(document.activeElement)).toBe(true)
   act(() => {
     editor.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true, cancelable: true }))
   })
   await flush()
   expect(editor.state.doc.toString()).toBe('**你**好世界')
+  // Right-click opens menu with Markdown format bar; clicking blockquote formats the line.
+  act(() => { editor.contentDOM.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 110 })) })
+  await flush()
+  const quoteBtn = document.querySelector<HTMLButtonElement>('[data-markdown-format-action="blockquote"]')!
+  expect(quoteBtn).not.toBeNull()
+  act(() => { quoteBtn.click() })
+  await flush()
+  expect(editor.state.doc.toString()).toBe('> **你**好世界')
 })

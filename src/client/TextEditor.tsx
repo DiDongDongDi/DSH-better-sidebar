@@ -37,6 +37,16 @@ import { markdownPreviewSource } from './markdown-frontmatter.ts'
 import { markdownTaskMarkers } from './markdown-task.ts'
 import { indentMarkdownList, outdentMarkdownList } from './markdown-list.ts'
 import { toggleMarkdownBold } from './markdown-bold.ts'
+import {
+  applyMarkdownFormat,
+  applyMarkdownLink,
+  createMarkdownSelectionWrapExtension,
+  toggleMarkdownBlockquote,
+  toggleMarkdownInlineCode,
+  toggleMarkdownItalic,
+  toggleMarkdownStrikethrough,
+  type MarkdownFormatAction,
+} from './markdown-format.ts'
 import { extractMarkdownOutline, isNumberHeadingsShortcut, markdownSurfaceOwnsHeadingShortcut, numberMarkdownHeadings, type MarkdownOutlineEntry } from './markdown-headings.ts'
 import { createMarkdownPathImages } from './markdown-images.ts'
 import { createMarkdownImagePasteExtension } from './markdown-paste-image.ts'
@@ -636,6 +646,42 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
               run: toggleMarkdownBold,
             },
             {
+              key: 'Mod-i',
+              preventDefault: true,
+              stopPropagation: true,
+              run: toggleMarkdownItalic,
+            },
+            {
+              key: 'Mod-e',
+              preventDefault: true,
+              stopPropagation: true,
+              run: toggleMarkdownInlineCode,
+            },
+            {
+              key: 'Mod-Shift-s',
+              preventDefault: true,
+              stopPropagation: true,
+              run: toggleMarkdownStrikethrough,
+            },
+            {
+              key: 'Mod-Shift-x',
+              preventDefault: true,
+              stopPropagation: true,
+              run: toggleMarkdownStrikethrough,
+            },
+            {
+              key: 'Mod-Shift-.',
+              preventDefault: true,
+              stopPropagation: true,
+              run: toggleMarkdownBlockquote,
+            },
+            {
+              key: 'Mod-k',
+              preventDefault: true,
+              stopPropagation: true,
+              run: applyMarkdownLink,
+            },
+            {
               key: 'Tab',
               stopPropagation: true,
               run: indentMarkdownList,
@@ -645,10 +691,11 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
           ...defaultKeymap,
           ...historyKeymap,
         ]),
-        // Selection popup (the code and markdown editors): a non-empty
-        // selection anchors the floating "add to conversation" button above
-        // its head. Scrolling (geometry/viewport change) or losing focus
-        // hides it; typing collapses the selection and hides it too.
+        ...(markdown ? [createMarkdownSelectionWrapExtension()] : []),
+        // Selection popup (the code and markdown editors): opened on
+        // right-click (contextmenu) over a non-empty selection so normal
+        // drag-selection / typing is never interrupted by a floating box.
+        // Scrolling, losing focus, or collapsing the selection hides it.
         ...(viewerId === 'code' || viewerId === 'markdown' || viewerId === 'jsonl' ? [
           CodeMirrorView.updateListener.of((update) => {
             if ((update.geometryChanged || update.viewportChanged) && !update.selectionSet) {
@@ -663,34 +710,64 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
             }
             if (!(update.selectionSet || update.docChanged || update.focusChanged)) return
             const sel = update.state.selection.main
-            if (sel.empty) {
+            if (sel.empty || update.state.sliceDoc(sel.from, sel.to).trim() === '') {
               selectionPopup.hide()
-              return
             }
-            const text = update.state.sliceDoc(sel.from, sel.to)
-            if (text.trim() === '') {
-              selectionPopup.hide()
-              return
-            }
-            // Page coordinates (the document root may scroll); the popup is
-            // position:fixed, so convert to viewport coordinates.
-            const rect = update.view.coordsAtPos(sel.head)
-            if (rect === null) {
-              selectionPopup.hide()
-              return
-            }
-            const doc = update.state.doc
-            const lines = {
-              start: doc.lineAt(sel.from).number,
-              end: doc.lineAt(sel.to).number,
-            }
-            setSelectionActionTarget(resolverRef.current?.())
-            selectionPopup.show(
-              selectionInsertOf(path, scope.cwd, lines, text),
-              rect.left - window.scrollX + (rect.right - rect.left) / 2,
-              rect.top - window.scrollY,
-              text,
-            )
+          }),
+          CodeMirrorView.domEventHandlers({
+            contextmenu(event, view) {
+              const sel = view.state.selection.main
+              if (!sel.empty) {
+                const text = view.state.sliceDoc(sel.from, sel.to)
+                if (text.trim() !== '') {
+                  event.preventDefault()
+                  const doc = view.state.doc
+                  const lines = {
+                    start: doc.lineAt(sel.from).number,
+                    end: doc.lineAt(sel.to).number,
+                  }
+                  setSelectionActionTarget(resolverRef.current?.())
+                  selectionPopup.show(
+                    selectionInsertOf(path, scope.cwd, lines, text),
+                    event.clientX,
+                    event.clientY,
+                    text,
+                  )
+                  return true
+                }
+              }
+              // Fallback for markdown live-preview widgets (tables, code blocks,
+              // HTML blocks) that produce a native DOM selection.
+              if (markdown && modeRef.current === 'live') {
+                const domSel = window.getSelection()
+                const host = hostRef.current
+                if (
+                  domSel !== null
+                  && !domSel.isCollapsed
+                  && domSel.anchorNode !== null
+                  && domSel.focusNode !== null
+                  && host !== null
+                  && host.contains(domSel.anchorNode)
+                  && host.contains(domSel.focusNode)
+                ) {
+                  const text = domSel.toString()
+                  if (text.trim() !== '') {
+                    event.preventDefault()
+                    const source = view.state.doc.toString()
+                    const lines = linesOfSelection(source, text)
+                    setSelectionActionTarget(resolverRef.current?.())
+                    selectionPopup.show(
+                      selectionInsertOf(path, scope.cwd, lines ?? undefined, text),
+                      event.clientX,
+                      event.clientY,
+                      text,
+                    )
+                    return true
+                  }
+                }
+              }
+              return false
+            },
           }),
         ] : []),
       ],
@@ -1454,14 +1531,12 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   }
 
   /**
-   * Selection popup for the markdown preview: a mouse-up inside the preview
-   * container anchors the floating "add to conversation" button above the
-   * selection. Line numbers come from a best-effort reverse-search of the
-   * selected text in the source ({@link linesOfSelection} — an ambiguous or
-   * missing hit omits them). The button's own mousedown preventDefaults so
-   * the selection survives until the click commits.
+   * Selection popup for the markdown preview: right-clicking a non-empty
+   * selection opens the action menu at the pointer coordinates. Line numbers
+   * come from a best-effort reverse-search of the selected text in the source
+   * ({@link linesOfSelection} — an ambiguous or missing hit omits them).
    */
-  const handlePreviewMouseUp = (): void => {
+  const handlePreviewContextMenu = (event: React.MouseEvent<HTMLDivElement>): void => {
     const sel = window.getSelection()
     if (sel === null || sel.isCollapsed || sel.anchorNode === null || sel.focusNode === null) {
       selectionPopup.hide()
@@ -1477,44 +1552,23 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       selectionPopup.hide()
       return
     }
-    const rect = sel.getRangeAt(0).getBoundingClientRect()
+    event.preventDefault()
     const lines = linesOfSelection(mdText, text)
     setSelectionActionTarget(resolverRef.current?.())
     selectionPopup.show(
       selectionInsertOf(path, scope.cwd, lines ?? undefined, text),
-      rect.left + rect.width / 2,
-      rect.top,
+      event.clientX,
+      event.clientY,
       text,
     )
   }
 
-  /**
-   * Selection popup fallback for markdown live-preview widgets (tables,
-   * code blocks, HTML blocks): CodeMirror widgets are non-editable DOM islands,
-   * so dragging across them creates a native DOM selection without updating
-   * CodeMirror's own selection state.
-   */
-  const handleLiveMouseUp = (): void => {
-    if (!markdown || mode !== 'live') return
+  const handleMarkdownFormat = useCallback((action: MarkdownFormatAction): void => {
     const view = viewRef.current
-    if (view !== null && !view.state.selection.main.empty) return
-    const sel = window.getSelection()
-    if (sel === null || sel.isCollapsed || sel.anchorNode === null || sel.focusNode === null) return
-    const host = hostRef.current
-    if (host === null || !host.contains(sel.anchorNode) || !host.contains(sel.focusNode)) return
-    const text = sel.toString()
-    if (text.trim() === '') return
-    const rect = sel.getRangeAt(0).getBoundingClientRect()
-    const source = view !== null ? view.state.doc.toString() : mdText
-    const lines = linesOfSelection(source, text)
-    setSelectionActionTarget(resolverRef.current?.())
-    selectionPopup.show(
-      selectionInsertOf(path, scope.cwd, lines ?? undefined, text),
-      rect.left + rect.width / 2,
-      rect.top,
-      text,
-    )
-  }
+    if (view === null) return
+    applyMarkdownFormat(view, action)
+    view.focus()
+  }, [])
   const editable = content !== undefined
   /**
    * Whether the preview/edit toggle applies. It needs BOTH surfaces to exist:
@@ -1645,7 +1699,6 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
             <div
               className={css.editorCm}
               ref={hostRef}
-              onMouseUp={handleLiveMouseUp}
             />
           </div>
         </>
@@ -1677,7 +1730,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
             event.stopPropagation()
             togglePreviewTask(index)
           }}
-          onMouseUp={handlePreviewMouseUp}
+          onContextMenu={handlePreviewContextMenu}
           onScroll={(event) => {
             const el = event.currentTarget
             if (!restoringRef.current && el.scrollHeight > el.clientHeight) {
@@ -1760,7 +1813,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
           />
         </>
       )}
-      {selectionSettings.enabled && selectionPopup.popup !== null && createPortal(
+      {(selectionSettings.enabled || (markdown && !readOnly && editable && !showingPreview)) && selectionPopup.popup !== null && createPortal(
         selectionActionTarget !== undefined
           ? <SelectionActionMenu
               workspaceId={selectionActionTarget.workspaceId}
@@ -1774,6 +1827,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
               left={selectionPopup.popup.left}
               top={selectionPopup.popup.top}
               onInsert={selectionActionInsert}
+              {...(markdown && !readOnly && editable && !showingPreview ? { onFormat: handleMarkdownFormat } : {})}
               onClose={() => { selectionPopup.hide() }}
               containerRef={selectionPopup.popupRef}
               autoFocus={showingPreview}
@@ -1787,6 +1841,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
               left={selectionPopup.popup.left}
               top={selectionPopup.popup.top}
               onInsert={selectionActionInsert}
+              {...(markdown && !readOnly && editable && !showingPreview ? { onFormat: handleMarkdownFormat } : {})}
               onClose={() => { selectionPopup.hide() }}
               containerRef={selectionPopup.popupRef}
               autoFocus={showingPreview}

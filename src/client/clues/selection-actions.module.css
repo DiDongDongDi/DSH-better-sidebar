@@ -46,6 +46,43 @@
 }
 
 .insertGroup > button { flex: 1; justify-content: center; white-space: normal; }
+
+.formatGroup {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+  margin-bottom: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.formatBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--ds-sidebar-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.formatBtn:hover,
+.formatBtn:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover-solid, var(--dsw-alias-interactive-bg-hover));
+  outline: none;
+}
+
+.formatBtn:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+
 .translation {
   padding: 8px;
   white-space: pre-wrap;
