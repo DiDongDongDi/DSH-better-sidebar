@@ -40,7 +40,8 @@ function rendered(doc: string, anchor: number): { text: string; classes: string 
       const widget = cursor.value.spec?.widget as { toDOM?: () => HTMLElement } | undefined
       if (widget?.toDOM !== undefined) {
         const node = widget.toDOM()
-        if (node instanceof HTMLImageElement) pieces.push(`[img:${node.getAttribute('src')}]`)
+        const img = node instanceof HTMLImageElement ? node : node.querySelector('img')
+        if (img !== null) pieces.push(`[img:${img.getAttribute('src')}]`)
         else if (node instanceof HTMLInputElement && node.type === 'checkbox') pieces.push(node.checked ? '{x}' : '{ }')
         else pieces.push(node.textContent ?? '')
       }
@@ -129,7 +130,8 @@ describe('markdown live preview', () => {
     while (cursor.value !== null) {
       const widget = cursor.value.spec?.widget as { toDOM?: () => HTMLElement } | undefined
       const dom = widget?.toDOM?.()
-      if (dom instanceof HTMLTableElement) tableEl = dom
+      const table = dom instanceof HTMLTableElement ? dom : dom?.querySelector('table') ?? null
+      if (table !== null) tableEl = table
       cursor.next()
     }
     expect(tableEl).not.toBeNull()
@@ -217,12 +219,62 @@ describe('markdown live preview', () => {
     while (cursor.value !== null) {
       const widget = cursor.value.spec?.widget as { toDOM?: () => HTMLElement } | undefined
       const dom = widget?.toDOM?.()
-      if (dom instanceof HTMLImageElement) imgs.push(dom)
+      const img = dom instanceof HTMLImageElement ? dom : dom?.querySelector('img') ?? null
+      if (img !== null) imgs.push(img)
       cursor.next()
     }
     expect(imgs).toHaveLength(1)
     expect(imgs[0]!.getAttribute('src')).toBe(
       `/sidebar/file?path=${encodeURIComponent('/Users/test/MyNotes/images/2026-12-08-场景1-单机故障自愈闭环流程.png')}`,
     )
+  })
+
+  it('wraps block widgets in padded containers and requests re-measure when images settle', () => {
+    const doc = [
+      '---',
+      'title: Demo',
+      '---',
+      '',
+      '***',
+      '',
+      '| a | b |',
+      '| - | - |',
+      '| 1 | 2 |',
+      '',
+      '```ts',
+      'const x = 1',
+      '```',
+      '',
+      '![alt](https://example.com/a.png)',
+      '',
+      'tail',
+    ].join('\n')
+    const state = stateFor(doc, doc.length)
+    const set = buildLiveDecorations(state, [{ from: 0, to: doc.length }], host)
+    const rootClasses: string[] = []
+    let measureCalls = 0
+    const fakeView = { requestMeasure: () => { measureCalls += 1 } }
+    const cursor = set.iter()
+    while (cursor.value !== null) {
+      if (cursor.value.spec?.block === true) {
+        const widget = cursor.value.spec?.widget as { toDOM?: (view?: unknown) => HTMLElement } | undefined
+        const dom = widget?.toDOM?.(fakeView)
+        if (dom !== undefined) {
+          rootClasses.push(dom.className)
+          const img = dom.querySelector('img')
+          if (img !== null) {
+            img.dispatchEvent(new Event('load'))
+            img.dispatchEvent(new Event('error'))
+          }
+        }
+      }
+      cursor.next()
+    }
+    expect(rootClasses).toContain('cm-live-meta')
+    expect(rootClasses).toContain('cm-live-hr-wrap')
+    expect(rootClasses).toContain('cm-live-table-wrap')
+    expect(rootClasses).toContain('cm-live-codeblock-wrap')
+    expect(rootClasses).toContain('cm-live-image-wrap')
+    expect(measureCalls).toBe(2)
   })
 })

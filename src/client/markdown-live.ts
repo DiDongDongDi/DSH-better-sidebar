@@ -18,6 +18,7 @@ import { syntaxTree } from '@codemirror/language'
 import {
   Decoration,
   EditorView,
+  ViewPlugin,
   WidgetType,
   type DecorationSet,
 } from '@codemirror/view'
@@ -174,9 +175,12 @@ class MetaWidget extends WidgetType {
 class RuleWidget extends WidgetType {
   override eq(other: WidgetType): boolean { return other instanceof RuleWidget }
   toDOM(): HTMLElement {
+    const wrap = document.createElement('div')
+    wrap.className = 'cm-live-hr-wrap'
     const hr = document.createElement('hr')
     hr.className = 'cm-live-hr'
-    return hr
+    wrap.append(hr)
+    return wrap
   }
 }
 
@@ -219,18 +223,30 @@ class ImageWidget extends WidgetType {
   override eq(other: WidgetType): boolean {
     return other instanceof ImageWidget && other.src === this.src && other.alt === this.alt && other.block === this.block
   }
-  toDOM(): HTMLElement {
+  toDOM(view?: EditorView): HTMLElement {
+    let content: HTMLElement
     if (this.src === undefined) {
       const span = document.createElement('span')
       span.className = 'cm-live-image-alt'
       span.textContent = this.alt === '' ? t('liveImageMissing') : this.alt
-      return span
+      content = span
+    } else {
+      const img = document.createElement('img')
+      img.className = this.block ? 'cm-live-image' : 'cm-live-image cm-live-image-inline'
+      img.alt = this.alt
+      img.src = this.src
+      if (view !== undefined) {
+        const remeasure = (): void => { view.requestMeasure() }
+        img.addEventListener('load', remeasure)
+        img.addEventListener('error', remeasure)
+      }
+      content = img
     }
-    const img = document.createElement('img')
-    img.className = 'cm-live-image'
-    img.alt = this.alt
-    img.src = this.src
-    return img
+    if (!this.block) return content
+    const wrap = document.createElement('div')
+    wrap.className = 'cm-live-image-wrap'
+    wrap.append(content)
+    return wrap
   }
 }
 
@@ -352,6 +368,8 @@ class TableWidget extends WidgetType {
       && JSON.stringify(other.rows) === JSON.stringify(this.rows)
   }
   toDOM(): HTMLElement {
+    const wrap = document.createElement('div')
+    wrap.className = 'cm-live-table-wrap'
     const table = document.createElement('table')
     table.className = 'cm-live-table'
     for (const row of this.rows) {
@@ -365,7 +383,8 @@ class TableWidget extends WidgetType {
       })
       table.append(tr)
     }
-    return table
+    wrap.append(table)
+    return wrap
   }
 }
 
@@ -374,7 +393,9 @@ class CodeWidget extends WidgetType {
   override eq(other: WidgetType): boolean {
     return other instanceof CodeWidget && other.code === this.code && other.info === this.info
   }
-  toDOM(): HTMLElement {
+  toDOM(view?: EditorView): HTMLElement {
+    const wrap = document.createElement('div')
+    wrap.className = 'cm-live-codeblock-wrap'
     const pre = document.createElement('pre')
     pre.className = 'cm-live-codeblock'
     if (this.info !== '') {
@@ -386,14 +407,15 @@ class CodeWidget extends WidgetType {
     const body = document.createElement(this.info === 'mermaid' ? 'div' : 'code')
     body.textContent = this.code
     pre.append(body)
-    if (this.info === 'mermaid') void mountMermaid(body, this.code)
-    return pre
+    if (this.info === 'mermaid') void mountMermaid(body, this.code, view)
+    wrap.append(pre)
+    return wrap
   }
 }
 
 /** Fill a mermaid widget from the lazy chunk. A missing chunk leaves the
  *  fence source in place, which is the same text the widget already shows. */
-async function mountMermaid(body: HTMLElement, code: string): Promise<void> {
+async function mountMermaid(body: HTMLElement, code: string, view?: EditorView): Promise<void> {
   try {
     const mod = await loadChunk('mermaid')
     const render = mod.renderMermaidDiagram
@@ -405,6 +427,7 @@ async function mountMermaid(body: HTMLElement, code: string): Promise<void> {
     const tpl = document.createElement('template')
     tpl.innerHTML = clean
     body.replaceChildren(tpl.content)
+    view?.requestMeasure()
   } catch {
     // The chunk route is absent in tests and before the host injects the
     // module system. The fence source stays visible.
@@ -1017,8 +1040,12 @@ const liveTheme = EditorView.theme({
   '.cm-live-link span': {
     color: 'inherit',
   },
+  '.cm-live-codeblock-wrap': {
+    margin: '0',
+    padding: '0.35em 0',
+  },
   '.cm-live-codeblock': {
-    margin: '0.35em 0',
+    margin: '0',
     padding: '0.55em 0.75em',
     borderRadius: '6px',
     border: '1px solid var(--dsw-alias-border-l1)',
@@ -1035,20 +1062,36 @@ const liveTheme = EditorView.theme({
     fontFamily: 'var(--dsw-font-family, inherit)',
     fontSize: '11px',
   },
+  '.cm-live-image-wrap': {
+    margin: '0',
+    padding: '0.35em 0',
+  },
   '.cm-live-image': {
     display: 'block',
     maxWidth: '100%',
-    margin: '0.35em 0',
+    margin: '0',
+  },
+  '.cm-live-image-inline': {
+    display: 'inline-block',
+    verticalAlign: 'middle',
   },
   '.cm-live-image-alt': { color: 'var(--dsw-alias-label-secondary)' },
+  '.cm-live-hr-wrap': {
+    margin: '0',
+    padding: '0.8em 0',
+  },
   '.cm-live-hr': {
     border: 'none',
     borderTop: '1px solid var(--dsw-alias-border-l2)',
-    margin: '0.8em 0',
+    margin: '0',
+  },
+  '.cm-live-table-wrap': {
+    margin: '0',
+    padding: '0.4em 0',
   },
   '.cm-live-table': {
     borderCollapse: 'collapse',
-    margin: '0.4em 0',
+    margin: '0',
     width: '100%',
   },
   '.cm-live-table td, .cm-live-table th': {
@@ -1060,7 +1103,11 @@ const liveTheme = EditorView.theme({
     backgroundColor: 'var(--dsw-alias-bg-layer-1)',
     fontWeight: '600',
   },
-  '.cm-live-html': { margin: '0.4em 0' },
+  '.cm-live-html': {
+    margin: '0',
+    padding: '0.4em 0',
+    display: 'flow-root',
+  },
   '.cm-live-task': {
     marginRight: '0.35em',
     verticalAlign: 'middle',
@@ -1069,9 +1116,31 @@ const liveTheme = EditorView.theme({
   '.cm-live-meta': {
     color: 'var(--dsw-alias-label-tertiary)',
     fontSize: '12px',
-    marginBottom: '0.6em',
+    margin: '0',
+    paddingBottom: '0.6em',
   },
   '.cm-live-collapsed': { display: 'none' },
+})
+
+/** Re-measure CodeMirror's heightMap whenever media inside any live widget
+ *  (block images, inline images, images inside tables or HTML blocks) finishes
+ *  loading or fails, so `posAtCoords` stays aligned with the rendered DOM. */
+const liveMediaMeasurePlugin = ViewPlugin.fromClass(class {
+  private readonly onMediaSettled = (event: Event): void => {
+    if (event.target instanceof HTMLImageElement) {
+      this.view.requestMeasure()
+    }
+  }
+
+  constructor(private readonly view: EditorView) {
+    view.contentDOM.addEventListener('load', this.onMediaSettled, true)
+    view.contentDOM.addEventListener('error', this.onMediaSettled, true)
+  }
+
+  destroy(): void {
+    this.view.contentDOM.removeEventListener('load', this.onMediaSettled, true)
+    this.view.contentDOM.removeEventListener('error', this.onMediaSettled, true)
+  }
 })
 
 const liveLinkClickHandler = EditorView.domEventHandlers({
@@ -1117,6 +1186,7 @@ export function markdownLiveExtensions(host: MarkdownLiveHost): Extension {
     liveTheme,
     EditorView.editorAttributes.of({ class: 'cm-live' }),
     liveLinkClickHandler,
+    liveMediaMeasurePlugin,
     liveField(host),
   ]
 }
