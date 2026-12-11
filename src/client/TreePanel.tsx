@@ -32,7 +32,7 @@ import type { OpenInApp } from './open-in-app.ts'
 import type { OpenWithTarget } from './open-with.ts'
 import { t } from './locales.ts'
 import { isWithinWorkspace, resolveSidebarPath } from './paths.ts'
-import { IconButton, LoadingIndicator, Menu, Notice, TextInput } from './ui/index.ts'
+import { ActionButton, IconButton, LoadingIndicator, Menu, Notice, TextInput } from './ui/index.ts'
 import { UploadOverlay } from './UploadOverlay.tsx'
 import {
   summarizeResults, uploadHintText, uploadItemsFromFiles, uploadToDir,
@@ -82,6 +82,8 @@ export function TreePanel(props: {
    *  the name search with them (passed through to FileTree, and carried on the
    *  search request so both surfaces agree). */
   exclude?: readonly string[]
+  /** Persist an updated explorerExclude pattern list from the quick panel. */
+  onChangeExclude?: (next: string[]) => void
   /** A tree rename landed (passed through to FileTree for tab retargeting). */
   onPathRenamed?: (oldPath: string, newPath: string) => void
   /** A tree delete landed (passed through to FileTree for tab closing). */
@@ -98,13 +100,15 @@ export function TreePanel(props: {
   const {
     sessionId, cwd, expanded, revealed, onToggle, onOpenFile, onOpenFileNewTab, onOpenFileSide,
     openInApp, openWithTargets, openWithPinned, openWithSsh, onOpenWith, onToggleOpenWithPin,
-    openWithShowPluginTargets, exclude,
+    openWithShowPluginTargets, exclude, onChangeExclude,
     onReferenceFile, onPathRenamed, onPathDeleted, visible, full, service,
   } = props
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<{ matches: string[]; dirs: string[]; truncated: boolean } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
+  const [excludeOpen, setExcludeOpen] = useState(false)
+  const [excludeDraft, setExcludeDraft] = useState('')
   /**
    * The explorer's row order (the header's sort control). Starts at the
    * default — name order, folders first — which is the order the host already
@@ -257,6 +261,14 @@ export function TreePanel(props: {
     setQuery('')
   }
 
+  const excludePatterns = exclude ?? []
+  const commitExcludeAdd = (): void => {
+    const next = excludeDraft.trim()
+    setExcludeDraft('')
+    if (next === '' || excludePatterns.includes(next)) return
+    onChangeExclude?.([...excludePatterns, next])
+  }
+
   return (
     <div className={clsx(css.editorTreePanel, full === true && css.editorTreePanelFull)} data-sidebar-surface="files">
       <div className={css.editorTreeSearch}>
@@ -270,6 +282,24 @@ export function TreePanel(props: {
           onChange={(event) => { setQuery(event.target.value) }}
         />
         <div className={css.editorTreeActions}>
+          {onChangeExclude !== undefined && (
+            <IconButton
+              label={t('explorerExclude')}
+              aria-expanded={excludeOpen}
+              active={excludeOpen}
+              icon={(
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path
+                    d="M2.25 3.5h11.5L9.5 8.4v4.1l-3-1.5V8.4L2.25 3.5Z"
+                    stroke="currentColor"
+                    strokeWidth="1.35"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+              onClick={() => { setExcludeOpen(open => !open) }}
+            />
+          )}
           <IconButton
             label={t('refresh')}
             icon={<IconRefreshOutlineRegular size={14} />}
@@ -347,6 +377,51 @@ export function TreePanel(props: {
           }}
         />
       </div>
+      {excludeOpen && onChangeExclude !== undefined && (
+        <div className={css.editorExcludePanel} data-testid="explorer-exclude-panel">
+          <div className={css.editorExcludeHeader}>
+            <span className={css.editorExcludeTitle}>{t('explorerExclude')}</span>
+          </div>
+          {excludePatterns.length > 0 && (
+            <div className={css.editorExcludeChips}>
+              {excludePatterns.map((pattern, index) => (
+                <span key={`${pattern}:${index}`} className={css.editorExcludeChip}>
+                  {pattern}
+                  <button
+                    type="button"
+                    className={css.editorExcludeChipRemove}
+                    aria-label={`${t('explorerExcludeRemove')} ${pattern}`}
+                    title={t('explorerExcludeRemove')}
+                    onClick={() => { onChangeExclude(excludePatterns.filter((_, at) => at !== index)) }}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className={css.editorExcludeAdd}>
+            <TextInput
+              type="text"
+              className={css.editorExcludeInput}
+              value={excludeDraft}
+              placeholder={t('explorerExcludePlaceholder')}
+              aria-label={t('explorerExclude')}
+              spellCheck={false}
+              onChange={(event) => { setExcludeDraft(event.currentTarget.value) }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  commitExcludeAdd()
+                }
+              }}
+            />
+            <ActionButton onClick={commitExcludeAdd}>
+              {t('explorerExcludeAdd')}
+            </ActionButton>
+          </div>
+        </div>
+      )}
       {uploadStatus !== '' && (
         <div className={clsx(css.editorSearchHint, uploadFailed && css.editorError)} title={uploadStatus} role={uploadFailed ? 'alert' : 'status'}>{uploadStatus}</div>
       )}

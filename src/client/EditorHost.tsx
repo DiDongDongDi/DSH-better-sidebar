@@ -29,6 +29,7 @@ import { Button, IconCheckOutlineRegular, IconFolderOpenRegular, IconRefreshOutl
 import type { Context } from '../context-types.ts'
 import type { EditLimitReason } from '../editor-limits.ts'
 import { api, mediaUrl, SidebarApiError, type SessionScope } from './api.ts'
+import { parsePrefs } from './prefs.ts'
 import { BinaryDownload } from './binary-download.tsx'
 import { isDirectoryReadError, planFirstMatch, planFsReadOutcome, type EditorLoadAction } from './editor-load.ts'
 import { isWindowsAbsolutePath, markdownPathRepairCandidates } from './markdown-path-repair.ts'
@@ -321,6 +322,18 @@ export function EditorHost(props: {
     useCallback((callback: () => void) => store.subscribe(callback), [store]),
     useCallback(() => store.getSnapshot().prefs.explorerExclude, [store]),
   )
+  const excludeSaveQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const onChangeExclude = useCallback((next: string[]) => {
+    const prev = store.getPrefs()
+    store.setPrefs({ ...prev, explorerExclude: next })
+    excludeSaveQueueRef.current = excludeSaveQueueRef.current.then(async () => {
+      const view = await api.settingsUpdate({ explorerExclude: next })
+      store.setPrefs(parsePrefs(view.value))
+    }).catch((error: unknown) => {
+      console.error('explorerExclude update failed', error)
+      store.setPrefs(prev)
+    })
+  }, [store])
   // The DSH-native "open with" capability (host open-in-app): one adapter per
   // window, shared by every row menu below. The plugin no longer owns a
   // target list, a URL vocabulary or a spawn route — the host reports which
@@ -926,6 +939,7 @@ export function EditorHost(props: {
           onPathRenamed={onPathRenamed}
           onPathDeleted={onPathDeleted}
           exclude={exclude}
+          onChangeExclude={onChangeExclude}
           service={ctx.get('betterSidebar')}
         />
       </div>
@@ -1185,6 +1199,7 @@ export function EditorHost(props: {
               onPathRenamed={onPathRenamed}
               onPathDeleted={onPathDeleted}
               exclude={exclude}
+              onChangeExclude={onChangeExclude}
               service={ctx.get('betterSidebar')}
             />
           </div>
