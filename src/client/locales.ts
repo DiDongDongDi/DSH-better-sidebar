@@ -235,7 +235,7 @@ export const zh = {
   tabUnread: '有未查看的新页面',
   closeLeftTabs: '关闭左侧页签',
   closeRightTabs: '关闭右侧页签',
-  closeAllTabs: '关闭全部页签',
+  closeAllTabs: '关闭所有标签页',
   revealTabInFileManager: '在资源管理器中定位',
   pinTerminal: '固定终端',
   pinAgentTerminal: '固定 Agent 终端',

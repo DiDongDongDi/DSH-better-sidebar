@@ -102,6 +102,29 @@ function hostOwnedPath(path: string): boolean {
 interface CloseHandlerHost {
   /** Run one kind's cleanup before its record is removed; a throw vetoes the close. */
   registerCloseHandler(kind: string, handler: (sessionId: string, tab: { kind: string }) => void): () => void
+  /** Read closeable tabs from the clicked pane (on the concrete sidebarRight controller). */
+  menuTabs?: (sessionId: string, paneId: string, tabId: string) => {
+    readonly all: readonly string[]
+    readonly right: readonly string[]
+    readonly close: boolean
+  }
+  /** Close one tab in a session (on the concrete sidebarRight controller). */
+  closeIn?: (sessionId: string, tabId: string) => void
+}
+
+/** The host context-menu service, structurally, for tab context-menu actions. */
+interface TabContextMenus {
+  register(contribution: {
+    id: string
+    target: 'tab'
+    order: number
+    resolve: (target: { sessionId: string; paneId: string; tab: { id: string } }) => ReadonlyArray<{
+      id: string
+      label: string
+      disabled?: boolean
+      run: () => void
+    }>
+  }): () => void
 }
 
 /** The optional plugin-discovery navigation face (`ctx.pluginNavigation`). */
@@ -446,6 +469,40 @@ export function registerNativeSurface(deps: NativeSurfaceDeps): () => void {
       if (!isInactiveContextError(error)) reportFailure?.('register tab reference menu', error)
     }
 
+    // Add "Close All Tabs" right after the host's own tab close actions
+    // (`sidebar.close`, order 100) in the tab context menu.
+    let disposeCloseAllMenu: (() => void) | undefined
+    try {
+      const menus = injected.get('contextMenus') as unknown as TabContextMenus | undefined
+      const menuTabs = right?.menuTabs?.bind(right)
+      const closeIn = right?.closeIn?.bind(right)
+      if (typeof menus?.register === 'function' && menuTabs !== undefined && closeIn !== undefined) {
+        disposeCloseAllMenu = menus.register({
+          id: 'dsh-better-sidebar:close-all-tabs',
+          target: 'tab',
+          order: 110,
+          resolve: ({ sessionId, paneId, tab }) => {
+            const tabId = tab.id
+            const snapshot = menuTabs(sessionId, paneId, tabId)
+            if (!snapshot.close && snapshot.all.length === 0) return []
+            return [{
+              id: 'close-all',
+              label: t('closeAllTabs'),
+              run: () => {
+                const current = menuTabs(sessionId, paneId, tabId)
+                for (const id of current.all) {
+                  if (menuTabs(sessionId, paneId, tabId).all.includes(id)) closeIn(sessionId, id)
+                }
+                if (menuTabs(sessionId, paneId, tabId).close) closeIn(sessionId, tabId)
+              },
+            }]
+          },
+        })
+      }
+    } catch (error) {
+      if (!isInactiveContextError(error)) reportFailure?.('register tab close-all menu', error)
+    }
+
     /**
      * Register the body + chip-title slots for one native implementation id.
      *
@@ -701,6 +758,7 @@ export function registerNativeSurface(deps: NativeSurfaceDeps): () => void {
       live.clear()
       for (const dispose of disposeSubscriptions.reverse()) disposeSafely(dispose, 'a native tab subscription')
       if (disposeClose !== undefined) disposeSafely(disposeClose, 'the editor close handler')
+      if (disposeCloseAllMenu !== undefined) disposeSafely(disposeCloseAllMenu, 'the tab close-all menu')
       if (disposeMenu !== undefined) disposeSafely(disposeMenu, 'the tab reference menu')
       if (disposeGuide !== undefined) disposeSafely(disposeGuide, 'the start-page guide takeover')
     }
