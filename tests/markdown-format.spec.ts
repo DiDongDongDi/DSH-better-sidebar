@@ -3,6 +3,7 @@ import { EditorSelection, EditorState } from '@codemirror/state'
 import {
   buildApplyBlockquoteTransaction,
   buildApplyLinkTransaction,
+  buildExitEmptyBlockquoteTransaction,
   buildToggleBlockquoteTransaction,
   buildToggleBulletListTransaction,
   buildToggleHeadingTransaction,
@@ -100,5 +101,26 @@ describe('markdown-format', () => {
     expect(urlLink.doc).toBe('[](https://example.com)')
     expect(urlLink.from).toBe(1)
     expect(urlLink.to).toBe(1)
+  })
+
+  it('exits an empty blockquote line on Enter instead of continuing it', () => {
+    const bare = runTx('> quote\n>', 9, 9, buildExitEmptyBlockquoteTransaction)
+    expect(bare.doc).toBe('> quote\n')
+    expect(bare.from).toBe(8)
+    expect(bare.to).toBe(8)
+
+    const withSpace = runTx('> quote\n> ', 10, 10, buildExitEmptyBlockquoteTransaction)
+    expect(withSpace.doc).toBe('> quote\n')
+    expect(withSpace.from).toBe(8)
+
+    const nested = runTx('> > quote\n> > ', 14, 14, buildExitEmptyBlockquoteTransaction)
+    expect(nested.doc).toBe('> > quote\n> ')
+    expect(nested.from).toBe(12)
+
+    const nonEmpty = EditorState.create({
+      doc: '> quote',
+      selection: EditorSelection.cursor(7),
+    })
+    expect(buildExitEmptyBlockquoteTransaction(nonEmpty)).toBeNull()
   })
 })

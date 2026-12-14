@@ -10,7 +10,7 @@
  * - Keyboard shortcuts and context-menu actions toggle bold, italic,
  *   strikethrough, inline code, blockquote, lists, headings, and links.
  */
-import { EditorSelection, type Extension, type TransactionSpec } from '@codemirror/state'
+import { EditorSelection, type EditorState, type Extension, type TransactionSpec } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { buildToggleBoldTransaction } from './markdown-bold.ts'
 
@@ -457,6 +457,47 @@ export function applyMarkdownFormat(view: EditorView, action: MarkdownFormatActi
     case 'link':
       return applyMarkdownLink(view)
   }
+}
+
+/**
+ * Build a transaction that strips one level of `>` from an empty blockquote
+ * line (e.g. `>`, `> `, `> > `). Returns `null` when the cursor is not on an
+ * empty blockquote line.
+ */
+export function buildExitEmptyBlockquoteTransaction(state: EditorState): TransactionSpec | null {
+  if (state.readOnly) return null
+  if (state.selection.ranges.length !== 1) return null
+  const range = state.selection.main
+  if (!range.empty) return null
+
+  const line = state.doc.lineAt(range.from)
+  const match = /^([ \t]{0,3}(?:>[ \t]*)*?)>[ \t]*$/.exec(line.text)
+  if (!match) return null
+
+  const prefix = match[1] ?? ''
+  const nextText = prefix.includes('>')
+    ? (/[ \t]$/.test(prefix) ? prefix : `${prefix} `)
+    : ''
+
+  return {
+    changes: { from: line.from, to: line.to, insert: nextText },
+    selection: EditorSelection.cursor(line.from + nextText.length),
+    userEvent: 'delete.backward',
+  }
+}
+
+/**
+ * When the cursor is on an empty blockquote line (e.g. `>`, `> `, `> > `),
+ * pressing Enter strips one level of `>` on the current line instead of
+ * inserting a new line with another `>`. Returns `false` otherwise so
+ * `@codemirror/lang-markdown`'s default Enter handler continues normally.
+ */
+export function exitEmptyMarkdownBlockquote(view: EditorView): boolean {
+  if (view.composing) return false
+  const spec = buildExitEmptyBlockquoteTransaction(view.state)
+  if (spec === null) return false
+  view.dispatch(spec)
+  return true
 }
 
 const WRAP_CHARS = new Set(['*', '_', '~', '`'])

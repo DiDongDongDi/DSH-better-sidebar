@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
-import { EditorState } from '@codemirror/state'
+import { EditorState, Prec } from '@codemirror/state'
 import { EditorView as CodeMirrorView, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { openSearchPanel } from '@codemirror/search'
@@ -41,6 +41,7 @@ import {
   applyMarkdownFormat,
   applyMarkdownLink,
   createMarkdownSelectionWrapExtension,
+  exitEmptyMarkdownBlockquote,
   toggleMarkdownBlockquote,
   toggleMarkdownInlineCode,
   toggleMarkdownItalic,
@@ -691,7 +692,15 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
           ...defaultKeymap,
           ...historyKeymap,
         ]),
-        ...(markdown ? [createMarkdownSelectionWrapExtension()] : []),
+        ...(markdown ? [
+          Prec.high(keymap.of([
+            {
+              key: 'Enter',
+              run: exitEmptyMarkdownBlockquote,
+            },
+          ])),
+          createMarkdownSelectionWrapExtension(),
+        ] : []),
         // Selection popup (the code and markdown editors): opened on
         // right-click (contextmenu) over a non-empty selection so normal
         // drag-selection / typing is never interrupted by a floating box.
