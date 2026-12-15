@@ -276,6 +276,7 @@ export function markdownAnchorTarget(
   if (pathPart.includes('?')) return null
   const path = decodePercent(pathPart)
   if (!MARKDOWN_EXT_RE.test(path)
+    && !/\.html?$/i.test(path)
     && (!allLocalFiles || (fragment !== '' && !isHostLineFragment(fragment)))) return null
   return { kind: 'file', path: resolveTargetPath(path, docPath, cwd), fragment }
 }

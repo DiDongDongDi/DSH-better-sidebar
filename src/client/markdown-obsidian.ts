@@ -32,8 +32,11 @@ import { maskCodeRegions } from './markdown-code.ts'
 import { normalizeLocalPath } from './markdown-images.ts'
 import { isAbsolutePath } from './paths.ts'
 
-/** Extensions an Obsidian image embed may name. Anything else stays text. */
+/** Extensions an Obsidian image embed may name. */
 const IMAGE_EXT_RE = /\.(?:apng|avif|bmp|gif|ico|jpe?g|png|svg|tiff?|webp)$/i
+
+/** HTML files embedded via `![[page.html]]`, rendered as clickable file links. */
+const HTML_EXT_RE = /\.html?$/i
 
 /**
  * One wiki embed: `![[target]]` or `![[target|alias]]`. A leading backslash
@@ -121,12 +124,16 @@ export function rewriteObsidianImageEmbeds(
     const alias = (pipe === -1 ? '' : inner.slice(pipe + 1)).trim()
     const hash = rawTarget.indexOf('#')
     const file = (hash === -1 ? rawTarget : rawTarget.slice(0, hash)).trim()
-    if (file === '' || isRemoteTarget(file) || !IMAGE_EXT_RE.test(file)) return match
+    const isImage = IMAGE_EXT_RE.test(file)
+    const isHtml = !isImage && HTML_EXT_RE.test(file)
+    if (file === '' || isRemoteTarget(file) || (!isImage && !isHtml)) return match
     const absolute = isAbsolutePath(file)
       ? normalizeLocalPath(file)
       : normalizeLocalPath(`${root}/${file}`)
     if (!withinRoot(root, absolute) || absolute.includes('>') || absolute.includes('\n')) return match
-    return `![${altOf(file, alias)}](<${absolute}>)`
+    return isHtml
+      ? `[${altOf(file, alias)}](<${absolute}>)`
+      : `![${altOf(file, alias)}](<${absolute}>)`
   })
   return restore(rewritten)
 }

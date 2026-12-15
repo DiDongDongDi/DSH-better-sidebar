@@ -229,6 +229,33 @@ describe('markdown live preview', () => {
     )
   })
 
+  it('renders Obsidian wiki HTML embeds as clickable links that open on single click', () => {
+    const doc = 'intro\n\n![[2026-12-15-告警截图-1.html]]\n\ntail\n'
+    const state = stateFor(doc, 0)
+    const opened: string[] = []
+    const wikiHost = {
+      resolveImage: () => undefined,
+      rewriteWiki: (source: string) => source.replace(
+        /^!\[\[([^\]]+)\]\]$/u,
+        (_, file: string) => `[${file}](</Users/test/MyNotes/images/${file}>)`,
+      ),
+      openFile: (dest: string) => { opened.push(dest) },
+    }
+    const set = buildLiveDecorations(state, [{ from: 0, to: doc.length }], wikiHost)
+    const links: HTMLAnchorElement[] = []
+    const cursor = set.iter()
+    while (cursor.value !== null) {
+      const widget = cursor.value.spec?.widget as { toDOM?: () => HTMLElement } | undefined
+      const dom = widget?.toDOM?.()
+      if (dom instanceof HTMLAnchorElement) links.push(dom)
+      cursor.next()
+    }
+    expect(links).toHaveLength(1)
+    expect(links[0]!.textContent).toBe('2026-12-15-告警截图-1.html')
+    links[0]!.click()
+    expect(opened).toEqual(['/Users/test/MyNotes/images/2026-12-15-告警截图-1.html'])
+  })
+
   it('wraps block widgets in padded containers and requests re-measure when images settle', () => {
     const doc = [
       '---',

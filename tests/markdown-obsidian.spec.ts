@@ -129,4 +129,16 @@ describe('rewriteObsidianImageEmbeds', () => {
     expect(prose).toContain(encodeURIComponent(destination))
     expect(prose).not.toContain('![[')
   })
+
+  it('rewrites HTML embeds into clickable markdown links within the configured directory', () => {
+    expect(rewriteObsidianImageEmbeds('![[2026-12-15-告警截图-1.html]]', 'images', CWD)).toBe(
+      '[2026-12-15-告警截图-1.html](</repo/notes/images/2026-12-15-告警截图-1.html>)',
+    )
+    expect(rewriteObsidianImageEmbeds('![[report.htm|告警报告]]', 'images', CWD)).toBe(
+      '[告警报告](</repo/notes/images/report.htm>)',
+    )
+    expect(rewriteObsidianImageEmbeds('![[../escape.html]]', 'images', CWD)).toBe(
+      '![[../escape.html]]',
+    )
+  })
 })

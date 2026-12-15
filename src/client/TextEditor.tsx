@@ -1489,6 +1489,9 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     return htmlMedia.pathImages?.resolve(destination)
   }
   liveHostRef.current.rewriteWiki = (source: string): string => rewriteObsidianImageEmbeds(source, markdownImageDir, scope.cwd)
+  liveHostRef.current.openFile = (destination: string): void => {
+    openSurfaceFile(destination)
+  }
   // Live preview is a compartment on the editor created above. Reconfigure
   // when the mode or the image resolver changes; the document and caret stay.
   useEffect(() => {

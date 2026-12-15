@@ -49,6 +49,8 @@ export interface MarkdownLiveHost {
   /** Rewrite one `![[embed]]` the way the rendered preview does. The default
    *  leaves wiki embeds as source. */
   rewriteWiki?(source: string): string
+  /** Open a local file link (such as an embedded `.html` page) in the sidebar. */
+  openFile?(destination: string): void
 }
 
 const ATOMIC = new Set([
@@ -247,6 +249,37 @@ class ImageWidget extends WidgetType {
     wrap.className = 'cm-live-image-wrap'
     wrap.append(content)
     return wrap
+  }
+}
+
+class WikiFileLinkWidget extends WidgetType {
+  constructor(
+    readonly path: string,
+    readonly label: string,
+    readonly host: MarkdownLiveHost,
+  ) { super() }
+  override eq(other: WidgetType): boolean {
+    return other instanceof WikiFileLinkWidget && other.path === this.path && other.label === this.label
+  }
+  override ignoreEvent(): boolean { return true }
+  toDOM(): HTMLElement {
+    const a = document.createElement('a')
+    a.className = 'cm-live-link cm-live-wiki-file'
+    a.href = '#'
+    a.textContent = this.label || this.path
+    a.title = this.path
+    a.dataset.filePath = this.path
+    a.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      event.stopPropagation()
+    })
+    a.addEventListener('click', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      this.host.openFile?.(this.path)
+    })
+    return a
   }
 }
 
@@ -911,20 +944,37 @@ export function buildLiveDecorations(
         if (hitsActive(state, from, to, active) || insideCode(state, from)) continue
         if (covered.some(span => from >= span.from && to <= span.to)) continue
         const rewritten = host.rewriteWiki(match[0])
-        const parsed = /^!\[([^\]\n]*)\]\(<([^<>\n]+)>\)/u.exec(rewritten)
+        if (rewritten === match[0]) continue
+        const parsedImage = /^!\[([^\]\n]*)\]\(<([^<>\n]+)>\)/u.exec(rewritten)
           ?? /^!\[([^\]\n]*)\]\(([^)\n]+)\)/u.exec(rewritten)
-        if (parsed === null || rewritten === match[0]) continue
-        const dest = parsed[2]?.trim() ?? ''
-        const line = state.doc.lineAt(from)
-        const block = state.sliceDoc(line.from, line.to).trim() === match[0]
-        addReplace(
-          block ? line.from : from,
-          block ? line.to : to,
-          Decoration.replace({
-            widget: new ImageWidget(host.resolveImage(dest), parsed[1] ?? '', block),
-            block,
-          }),
-        )
+        if (parsedImage !== null) {
+          const dest = parsedImage[2]?.trim() ?? ''
+          const line = state.doc.lineAt(from)
+          const block = state.sliceDoc(line.from, line.to).trim() === match[0]
+          addReplace(
+            block ? line.from : from,
+            block ? line.to : to,
+            Decoration.replace({
+              widget: new ImageWidget(host.resolveImage(dest), parsedImage[1] ?? '', block),
+              block,
+            }),
+          )
+          continue
+        }
+        const parsedLink = /^\[([^\]\n]*)\]\(<([^<>\n]+)>\)/u.exec(rewritten)
+          ?? /^\[([^\]\n]*)\]\(([^)\n]+)\)/u.exec(rewritten)
+        if (parsedLink !== null) {
+          const dest = parsedLink[2]?.trim() ?? ''
+          if (dest !== '') {
+            addReplace(
+              from,
+              to,
+              Decoration.replace({
+                widget: new WikiFileLinkWidget(dest, parsedLink[1] ?? dest, host),
+              }),
+            )
+          }
+        }
       }
     }
   }
