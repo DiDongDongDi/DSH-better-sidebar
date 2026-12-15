@@ -33,6 +33,7 @@ import { resolveTarget } from './path-security.ts'
 import { searchFiles } from './fs-search.ts'
 import { compileExcludePatterns } from './exclude-patterns.ts'
 import { decodeHtmlUrl } from './html-route.ts'
+import { inlineServerHtmlAssets } from './html-inline-server.ts'
 import { registerBundleRoute } from './bundle-route.ts'
 import { createDirectoryWatchers, type DirectoryWatchers } from './fs-watch.ts'
 import { createSidechatPushHub } from './sidechat-push.ts'
@@ -1900,9 +1901,7 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
           throw new SidebarError('fs-error', 'not a file', 400)
         }
         const type = mediaTypeForPath(absolute)
-        // Streamed for the same reason as the media route: the previewed page
-        // and every relative asset it pulls through here are unbounded now.
-        await streamFileToResponse(absolute, info.size, res, {
+        const headers = {
           'content-type': type === 'text/html' ? 'text/html; charset=utf-8' : type,
           'cache-control': 'no-cache',
           'x-content-type-options': 'nosniff',
@@ -1911,7 +1910,32 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
           // the previewer's security boundary even for top-level loads;
           // object-src 'none' blocks plugin embeds.
           'content-security-policy': "sandbox allow-scripts allow-popups allow-downloads allow-modals; object-src 'none'",
-        })
+        }
+        // Opaque-origin sandboxed documents do not send SameSite auth cookies
+        // back for relative subresources (stylesheets, scripts, images), so
+        // inline same-route local assets on the server while keeping the
+        // sandbox header intact.
+        if (type === 'text/html' && info.size <= 5 * 1024 * 1024) {
+          const rawHtml = await readFile(absolute, 'utf8')
+          const inlined = await inlineServerHtmlAssets(rawHtml, url, async (assetPathname) => {
+            const assetDecoded = decodeHtmlUrl(assetPathname)
+            if (!assetDecoded.ok || assetDecoded.ref.sessionId !== sessionId) return undefined
+            const assetAbs = resolveTarget(cwd, assetDecoded.ref.path)
+            const assetInfo = await statFileForRoute(assetAbs)
+            if (!assetInfo.isFile() || assetInfo.size > 2 * 1024 * 1024) return undefined
+            return {
+              bytes: await readFile(assetAbs),
+              mediaType: mediaTypeForPath(assetAbs),
+            }
+          })
+          const body = Buffer.from(inlined, 'utf8')
+          res.writeHead(200, { ...headers, 'content-length': String(body.byteLength) })
+          res.end(body)
+          return
+        }
+        // Streamed for the same reason as the media route: the previewed page
+        // and every relative asset it pulls through here are unbounded now.
+        await streamFileToResponse(absolute, info.size, res, headers)
       } catch (error) {
         writeError(res, error)
       }
