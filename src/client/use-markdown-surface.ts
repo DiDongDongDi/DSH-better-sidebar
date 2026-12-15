@@ -36,7 +36,7 @@ import {
   takeMarkdownAnchor,
 } from './markdown-navigation.ts'
 import { openSidebarFile } from './sidebar-file.ts'
-import { htmlUrl } from './api.ts'
+import { call } from './api.ts'
 import { splitTrailingLineSpec } from './path-line.ts'
 
 /** The host right-sidebar faces this opener needs. Web profiles ship the
@@ -170,9 +170,21 @@ export function useMarkdownSurface(opts: MarkdownSurfaceOptions): MarkdownSurfac
       // on the same workspace the surrounding tree and routes use, not on the
       // session's frozen header cwd (#950).
       if (/\.html?$/i.test(filePath)) {
-        const url = htmlUrl({ sessionId, cwd: resolveCwd() }, filePath)
-        if (openHtmlInSidebarBrowser(ctx, sessionId, url)) return
-        window.open(url, '_blank', 'noopener,noreferrer')
+        const cwd = resolveCwd()
+        void (async () => {
+          try {
+            const preview = await call<{ url: string }>('html.previewUrl', {
+              sessionId,
+              path: filePath,
+              ...(cwd === undefined ? {} : { cwd }),
+            })
+            if (!openHtmlInSidebarBrowser(ctx, sessionId, preview.url)) {
+              window.open(preview.url, '_blank', 'noopener,noreferrer')
+            }
+          } catch (error) {
+            console.error('[dsh-better-sidebar] html preview open failed', error)
+          }
+        })()
         return
       }
       openSidebarFile(ctx, sessionId, filePath, { line, cwd: resolveCwd() })

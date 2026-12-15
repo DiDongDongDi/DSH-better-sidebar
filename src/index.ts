@@ -34,6 +34,7 @@ import { searchFiles } from './fs-search.ts'
 import { compileExcludePatterns } from './exclude-patterns.ts'
 import { decodeHtmlUrl } from './html-route.ts'
 import { inlineServerHtmlAssets } from './html-inline-server.ts'
+import { createHtmlPreviewServer, type HtmlPreviewServer } from './html-preview-server.ts'
 import { registerBundleRoute } from './bundle-route.ts'
 import { createDirectoryWatchers, type DirectoryWatchers } from './fs-watch.ts'
 import { createSidechatPushHub } from './sidechat-push.ts'
@@ -559,6 +560,7 @@ function buildApi(
   assistantLive: AssistantLiveBuffer,
   archiveTasks: ArchiveTasks,
   sidechatSignal: AbortSignal,
+  htmlPreview: HtmlPreviewServer,
 ): Record<string, ApiMethod> {
   /**
    * Same-key sharing for the shared cwd path. Every file/Git route below
@@ -631,6 +633,13 @@ function buildApi(
         .snapshotEvents()
         .some((event) => event.type === 'user/message' || event.type === 'assistant/message')
       return { blank }
+    },
+    'html.previewUrl': async (payload) => {
+      const { cwd } = await cwdOf(payload)
+      const absolute = resolveTarget(cwd, requireString(payload, 'path'))
+      const info = await statFileForRoute(absolute)
+      if (!info.isFile()) throw new SidebarError('fs-error', 'not a file', 400)
+      return { url: await htmlPreview.publish(absolute) }
     },
     'session.cwd': async (payload) => {
       const { sessionId, cwd } = await cwdOf(payload)
@@ -1492,7 +1501,9 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
   ctx.effect(() => () => archiveTasks.dispose(), 'dsh-better-sidebar: archive task table')
   const sidechatLifetime = new AbortController()
   ctx.effect(() => () => { sidechatLifetime.abort() }, 'dsh-better-sidebar: sidechat admissions')
-  const api = buildApi(ctx, resolved, () => settingsFace, assistantLive, archiveTasks, sidechatLifetime.signal)
+  const htmlPreview = createHtmlPreviewServer()
+  ctx.effect(() => () => { void htmlPreview.close() }, 'dsh-better-sidebar: html preview server')
+  const api = buildApi(ctx, resolved, () => settingsFace, assistantLive, archiveTasks, sidechatLifetime.signal, htmlPreview)
   // Concurrent LARGE-prompt admissions. Only a prompt body that may carry
   // encoded images is counted: the prompt's JSON metadata is capped at
   // SIDECHAT_METADATA_BYTES, so a body past that threshold is the only one
