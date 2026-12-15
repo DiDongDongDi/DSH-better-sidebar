@@ -36,6 +36,7 @@ import {
   takeMarkdownAnchor,
 } from './markdown-navigation.ts'
 import { openSidebarFile } from './sidebar-file.ts'
+import { htmlUrl } from './api.ts'
 import { splitTrailingLineSpec } from './path-line.ts'
 
 /** The DOM marker the installer puts on the container it owns (the claim
@@ -123,6 +124,20 @@ export function useMarkdownSurface(opts: MarkdownSurfaceOptions): MarkdownSurfac
       // path (neither the document's directory nor a cwd was known) must land
       // on the same workspace the surrounding tree and routes use, not on the
       // session's frozen header cwd (#950).
+      if (/\.html?$/i.test(filePath)) {
+        const url = htmlUrl({ sessionId, cwd: resolveCwd() }, filePath)
+        const sidebarRight = ctx.get?.('sidebarRight')
+        if (sidebarRight !== undefined) {
+          try {
+            sidebarRight.openTab('browser', { params: { url } })
+            return
+          } catch {
+            // Host without a browser tab kind (e.g. web profile): fall back to a real browser tab.
+          }
+        }
+        window.open(url, '_blank', 'noopener,noreferrer')
+        return
+      }
       openSidebarFile(ctx, sessionId, filePath, { line, cwd: resolveCwd() })
     } catch (error) {
       // A failed open leaves the reader where they are (the link was claimed);
