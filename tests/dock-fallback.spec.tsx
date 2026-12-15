@@ -395,6 +395,32 @@ describe('dock fallback（空白会话入口）', () => {
     }
   })
 
+  it('hides the entry while the host right panel is fullscreen so it never overlaps top-left tab icons', async () => {
+    phaseIs(true)
+    const hostToggle = document.createElement('button')
+    hostToggle.setAttribute('data-sidebar-right-toggle', 'true')
+    hostToggle.getBoundingClientRect = () => ({
+      x: 1406, y: 10, left: 1406, top: 10, width: 28, height: 28, right: 1434, bottom: 38,
+      toJSON: () => ({}),
+    }) as DOMRect
+    const panel = document.createElement('div')
+    panel.setAttribute('data-sidebar-right-panel', 'fullscreen')
+    panel.getBoundingClientRect = () => ({
+      x: 0, y: 0, left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900,
+      toJSON: () => ({}),
+    }) as DOMRect
+    document.body.append(hostToggle, panel)
+    const { unmount } = renderDockFallback()
+    try {
+      await settle()
+      expect(document.querySelector('[data-dsh-dock-fallback]'), '右侧栏全屏时不应渲染备用入口').toBeNull()
+    } finally {
+      unmount()
+      hostToggle.remove()
+      panel.remove()
+    }
+  })
+
   it('degrades to nothing when the host route is unavailable', async () => {
     vi.mocked(sessionPhase).mockRejectedValue(new Error('unsupported'))
     const { unmount } = renderDockFallback()

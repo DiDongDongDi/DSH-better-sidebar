@@ -179,4 +179,13 @@ describe('bottom workbench vs host right-panel fullscreen', () => {
     expect(fullscreenRule).not.toMatch(/bottomOpen/)
     expect(stripComments(css)).toContain('data-sidebar-right-panel="fullscreen"')
   })
+
+  it('hides the blank-session dockFallback button while the host right panel is fullscreen', () => {
+    const fallbackRule = stripComments(css).match(
+      /body:has\(\[data-sidebar-right-panel="fullscreen"\]\) \.dockFallback \{([\s\S]*?)\n\}/,
+    )?.[1]
+    expect(fallbackRule, 'a fullscreen hide rule for .dockFallback must exist').toBeDefined()
+    expect(fallbackRule).toMatch(/display:\s*none/)
+    expect(fallbackRule).toMatch(/pointer-events:\s*none/)
+  })
 })

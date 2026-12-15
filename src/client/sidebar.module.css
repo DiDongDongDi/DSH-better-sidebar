@@ -250,6 +250,13 @@ body:has([data-sidebar-right-panel="fullscreen"]) .bottomPanel {
     visibility 0s linear var(--ds-transition-duration-slow);
 }
 
+/* 右侧栏全屏时底部工作台已收起，空白会话的固定备用开关也一并隐藏，
+   否则面板左缘为 0 会把它钳到左上角 left: 4px、直接压在首个标签页图标上。 */
+body:has([data-sidebar-right-panel="fullscreen"]) .dockFallback {
+  display: none;
+  pointer-events: none;
+}
+
 /* Height drags write at pointer cadence; easing would detach the edge. */
 .bottomPanel[data-dragging] {
   transition: none;

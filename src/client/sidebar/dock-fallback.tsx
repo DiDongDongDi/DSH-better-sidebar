@@ -71,6 +71,14 @@ function headerEntryPresent(): boolean {
 }
 
 /**
+ * 宿主右侧栏是否处于可见的全屏态。全屏时右侧栏铺满视口（left = 0），底部工作台
+ * 已由 CSS 视觉收起，备用入口若继续渲染会被钳到 left: 4px 并压住首个标签图标。
+ */
+function rightPanelFullscreen(): boolean {
+  return firstVisibleRect('[data-sidebar-right-panel="fullscreen"]') !== undefined
+}
+
+/**
  * 该槽位是否被宿主的东西占着。
  *
  * **用命中测试，不猜宿主的 DOM 形状**：早先的版本把「占位」定义成
@@ -214,16 +222,21 @@ export function DockFallback({ store }: { store: SidebarStore }): ReactNode {
   const rightOpen = useRightPanelOpen()
   const [pos, setPos] = useState(() => measure(rightOpen))
   const [headerEntry, setHeaderEntry] = useState(headerEntryPresent)
+  const [rightFullscreen, setRightFullscreen] = useState(rightPanelFullscreen)
   // 渲染条件（顺序即下面早退的顺序）：相位已读到 blank、会话头那套入口不在场。
   // 右侧面板展开**不再**是渲染条件 —— 它只决定锚点（面板左缘，见 panelEdge）。
+  // 全屏态在返回前单独拦截（并配合 CSS 零延迟隐藏），周期检测继续运行以便退出全屏后恢复。
   const rendered = phase !== undefined && phase.blank && !headerEntry
   const onResize = useCallback((): void => {
     // 页面不可见时什么都不做：看不到的版面不值得测量，state 也不需要写。
     if (document.hidden) return
+    const fullscreen = rightPanelFullscreen()
+    setRightFullscreen(fullscreen)
+    setHeaderEntry(headerEntryPresent())
+    if (fullscreen) return
     // 坐标没变就不换 state 对象：周期重测在版面静止时不该引起重渲染。
     const next = measure(rightOpen)
     setPos(prev => (prev.top === next.top && prev.left === next.left ? prev : next))
-    setHeaderEntry(headerEntryPresent())
   }, [rightOpen])
   // 窗口 resize 常驻（不随渲染门控）：入口此刻没渲染（非 blank 会话 / 会话头入口在场）
   // 时的一次尺寸变化也必须落到 state 里，等它重新出现时坐标才是对的。
@@ -251,6 +264,8 @@ export function DockFallback({ store }: { store: SidebarStore }): ReactNode {
   if (phase === undefined || !phase.blank) return null
   // 兜底：相位说 blank、但会话头的入口确实在 DOM 里 —— 让位，绝不叠出第二套。
   if (headerEntry) return null
+  // 宿主右侧栏全屏时，底部工作台本身不可见，入口也一并让位，避免钳到左上角压住页签图标。
+  if (rightFullscreen) return null
   // 宿主右侧面板展开时**照常渲染**（#989）：blank 会话不渲染会话头 utilities，本入口
   // 是唯一一个，藏掉等于「先开右栏就再也打不开底部工作台」。展开态改锚面板左缘
   // （{@link panelEdge}），不与面板内容抢位置；正常会话的顶部入口同理（见 Sidebar.tsx
