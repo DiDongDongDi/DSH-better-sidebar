@@ -1856,16 +1856,16 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
   }), 'dsh-better-sidebar: /sidebar/file media route')
 
 
-  // ── HTML preview route (sandboxed HTML + its relative assets) ───────────
-  // Serves files under the session cwd for the built-in HTML previewer. The
-  // URL is path-encoded (see html-route.ts) so the previewed page's relative
-  // assets (./style.css, img/x.png) resolve back into this route with the
-  // session scope intact — a query-encoded URL would drop the scope when the
-  // browser resolves relatives. Every response carries the CSP `sandbox`
-  // directive: inside the editor's iframe the sandbox ATTRIBUTE is the
-  // boundary, this header is defense-in-depth so even a top-level load of
-  // the URL (e.g. a popup opened by a previewed page) stays in an opaque
-  // origin with no same-origin access to the GUI.
+  // ── HTML preview route (local HTML + its relative assets) ───────────────
+  // Serves files under the session cwd. The URL is path-encoded (see
+  // html-route.ts) so a page's relative assets (./style.css, img/x.png)
+  // resolve back into this route with the session scope intact — a
+  // query-encoded URL would drop the scope when the browser resolves
+  // relatives. Responses do not carry a CSP `sandbox` token: the sidebar
+  // browser's sandbox switch only removes the iframe attribute, and a
+  // response sandbox would keep the document opaque so those relative
+  // assets never send the session cookie. The editor preview iframe still
+  // applies its own sandbox attribute.
   ctx.effect(() => ctx.webServer.register({
     auth: 'anonymous',
     kind: 'prefix',
@@ -1906,10 +1906,13 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
           'cache-control': 'no-cache',
           'x-content-type-options': 'nosniff',
           'referrer-policy': 'no-referrer',
-          // The sandbox directive (no allow-same-origin → opaque origin) is
-          // the previewer's security boundary even for top-level loads;
+          // No `sandbox` token here. The sidebar browser's sandbox switch only
+          // removes the iframe attribute; a response CSP sandbox would keep the
+          // document in an opaque origin, so relative CSS/JS/images would not
+          // send the session cookie and the page would not render like a normal
+          // browser tab. The HTML preview iframe still sandboxes itself.
           // object-src 'none' blocks plugin embeds.
-          'content-security-policy': "sandbox allow-scripts allow-popups allow-downloads allow-modals; object-src 'none'",
+          'content-security-policy': "object-src 'none'",
         }
         // Opaque-origin sandboxed documents do not send SameSite auth cookies
         // back for relative subresources (stylesheets, scripts, images), so

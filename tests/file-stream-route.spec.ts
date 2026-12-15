@@ -275,7 +275,7 @@ describe('/sidebar/html streams without a size cap', () => {
     expect(await response.text()).toBe(content)
   })
 
-  it('serves a page past the retired mediaLimit with the sandbox CSP', async () => {
+  it('serves a page past the retired mediaLimit without a sandbox CSP', async () => {
     const ws = workspace('html')
     const target = join(ws, 'page.html')
     // Big enough to have been refused by the old cap, and valid HTML.
@@ -292,7 +292,7 @@ describe('/sidebar/html streams without a size cap', () => {
     const response = await fetch(url, { headers: { host: '127.0.0.1' } })
     expect(response.status).toBe(200)
     expect(response.headers.get('content-security-policy'))
-      .toBe("sandbox allow-scripts allow-popups allow-downloads allow-modals; object-src 'none'")
+      .toBe("object-src 'none'")
     expect(Number(response.headers.get('content-length'))).toBeGreaterThan(20 * 1024 * 1024)
     await response.body!.cancel()
   })
