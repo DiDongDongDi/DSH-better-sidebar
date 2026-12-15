@@ -39,6 +39,51 @@ import { openSidebarFile } from './sidebar-file.ts'
 import { htmlUrl } from './api.ts'
 import { splitTrailingLineSpec } from './path-line.ts'
 
+/** The host right-sidebar faces this opener needs. Web profiles ship the
+ *  browser tab disabled; a profile patch turns it on. */
+interface SidebarBrowserHost {
+  get?(name: string): unknown
+}
+
+interface SidebarRightOpener {
+  openTab?(kind: string, options: { params: { url: string } }): void
+  openTabIn?(sessionId: string, kind: string, options: { params: { url: string } }): void
+}
+
+/**
+ * Open one local HTML URL in DSH's own browser tab.
+ * @returns false when that tab type is not registered, so the caller can fall
+ * back to a system browser tab.
+ */
+export function openHtmlInSidebarBrowser(ctx: SidebarBrowserHost, sessionId: string, url: string): boolean {
+  let right: SidebarRightOpener | undefined
+  let tabs: { get?(kind: string): unknown } | undefined
+  try {
+    right = ctx.get?.('sidebarRight') as SidebarRightOpener | undefined
+    tabs = ctx.get?.('sidebarRightTabs') as { get?(kind: string): unknown } | undefined
+  } catch {
+    return false
+  }
+  if (right === undefined || tabs?.get?.('browser') === undefined) return false
+  const options = { params: { url } }
+  try {
+    if (typeof right.openTab === 'function') {
+      right.openTab('browser', options)
+      return true
+    }
+  } catch {
+    // No session surface is mounted. The session-scoped open below still
+    // lands in that session's sidebar once its store exists.
+  }
+  try {
+    if (typeof right.openTabIn !== 'function') return false
+    right.openTabIn(sessionId, 'browser', options)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** The DOM marker the installer puts on the container it owns (the claim
  *  boundary is the provider scope; this makes the surface inspectable in a
  *  browser and pointable from a spec). */
@@ -126,15 +171,7 @@ export function useMarkdownSurface(opts: MarkdownSurfaceOptions): MarkdownSurfac
       // session's frozen header cwd (#950).
       if (/\.html?$/i.test(filePath)) {
         const url = htmlUrl({ sessionId, cwd: resolveCwd() }, filePath)
-        const sidebarRight = ctx.get?.('sidebarRight')
-        if (sidebarRight !== undefined) {
-          try {
-            sidebarRight.openTab('browser', { params: { url } })
-            return
-          } catch {
-            // Host without a browser tab kind (e.g. web profile): fall back to a real browser tab.
-          }
-        }
+        if (openHtmlInSidebarBrowser(ctx, sessionId, url)) return
         window.open(url, '_blank', 'noopener,noreferrer')
         return
       }
