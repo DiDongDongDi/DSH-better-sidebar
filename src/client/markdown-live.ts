@@ -421,22 +421,78 @@ class TableWidget extends WidgetType {
   }
 }
 
+const COPY_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 5.5V3.5C10.5 2.67157 9.82843 2 9 2H3.5C2.67157 2 2 2.67157 2 3.5V9C2 9.82843 2.67157 10.5 3.5 10.5H5.5" stroke="currentColor" stroke-width="1.3"/></svg>'
+const CHECK_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+function copyCodeText(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard !== undefined) {
+    return navigator.clipboard.writeText(text).then(() => true, () => false)
+  }
+  return Promise.resolve(false)
+}
+
 class CodeWidget extends WidgetType {
   constructor(readonly code: string, readonly info: string) { super() }
   override eq(other: WidgetType): boolean {
     return other instanceof CodeWidget && other.code === this.code && other.info === this.info
+  }
+  override ignoreEvent(event: Event): boolean {
+    const target = event.target
+    return typeof Element !== 'undefined' && target instanceof Element && target.closest('.cm-live-code-copy') !== null
   }
   toDOM(view?: EditorView): HTMLElement {
     const wrap = document.createElement('div')
     wrap.className = 'cm-live-codeblock-wrap'
     const pre = document.createElement('pre')
     pre.className = 'cm-live-codeblock'
-    if (this.info !== '') {
-      const info = document.createElement('div')
-      info.className = 'cm-live-code-info'
-      info.textContent = this.info
-      pre.append(info)
+
+    const header = document.createElement('div')
+    header.className = 'cm-live-code-header'
+    const info = document.createElement('span')
+    info.className = 'cm-live-code-info'
+    info.textContent = this.info
+    header.append(info)
+
+    const copyBtn = document.createElement('button')
+    copyBtn.type = 'button'
+    copyBtn.className = 'cm-live-code-copy'
+    const copyLabel = t('copy')
+    const copiedLabel = t('copied')
+    const setCopyButtonState = (copied: boolean): void => {
+      const label = copied ? copiedLabel : copyLabel
+      copyBtn.classList.toggle('is-copied', copied)
+      copyBtn.setAttribute('aria-label', label)
+      copyBtn.title = label
+      const iconWrap = document.createElement('span')
+      iconWrap.className = 'cm-live-code-copy-icon'
+      iconWrap.innerHTML = copied ? CHECK_ICON_SVG : COPY_ICON_SVG
+      const textSpan = document.createElement('span')
+      textSpan.textContent = label
+      copyBtn.replaceChildren(iconWrap, textSpan)
     }
+    setCopyButtonState(false)
+
+    let resetTimer: ReturnType<typeof setTimeout> | undefined
+    copyBtn.addEventListener('mousedown', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+    })
+    copyBtn.addEventListener('click', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      void copyCodeText(this.code).then((ok) => {
+        if (!ok || !copyBtn.isConnected) return
+        setCopyButtonState(true)
+        if (resetTimer !== undefined) clearTimeout(resetTimer)
+        resetTimer = setTimeout(() => {
+          if (!copyBtn.isConnected) return
+          setCopyButtonState(false)
+        }, 1500)
+      })
+    })
+    header.append(copyBtn)
+    pre.append(header)
+
     const body = document.createElement(this.info === 'mermaid' ? 'div' : 'code')
     body.textContent = this.code
     pre.append(body)
@@ -1106,11 +1162,49 @@ const liveTheme = EditorView.theme({
     whiteSpace: 'pre-wrap',
     overflow: 'auto',
   },
-  '.cm-live-code-info': {
+  '.cm-live-code-header': {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '8px',
     marginBottom: '0.35em',
-    color: 'var(--dsw-alias-label-tertiary)',
     fontFamily: 'var(--dsw-font-family, inherit)',
     fontSize: '11px',
+    lineHeight: '1.2',
+  },
+  '.cm-live-code-info': {
+    color: 'var(--dsw-alias-label-tertiary)',
+    minWidth: '0',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  '.cm-live-code-copy': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '4px',
+    padding: '2px 6px',
+    border: 'none',
+    borderRadius: '4px',
+    backgroundColor: 'transparent',
+    color: 'var(--dsw-alias-label-tertiary)',
+    fontFamily: 'inherit',
+    fontSize: '11px',
+    lineHeight: '1.2',
+    cursor: 'pointer',
+    flexShrink: '0',
+    transition: 'background-color 0.12s ease, color 0.12s ease',
+  },
+  '.cm-live-code-copy:hover': {
+    backgroundColor: 'var(--dsw-alias-bg-layer-2)',
+    color: 'var(--dsw-alias-label-primary)',
+  },
+  '.cm-live-code-copy.is-copied': {
+    color: 'var(--dsw-alias-label-primary)',
+  },
+  '.cm-live-code-copy-icon': {
+    display: 'inline-flex',
+    alignItems: 'center',
   },
   '.cm-live-image-wrap': {
     margin: '0',
