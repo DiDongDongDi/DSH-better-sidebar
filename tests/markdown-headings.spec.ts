@@ -29,22 +29,25 @@ describe('markdown-headings', () => {
     ].join('\n'))
   })
 
-  it('skips a single leading H1 document title when deeper headings exist', () => {
+  it('numbers a single leading H1 and its nested headings hierarchically', () => {
     const input = [
-      '# 故障自愈方案',
-      '## 背景',
-      '## 当前故障处理痛点',
-      '### 告警分发',
-      '### 故障定位',
+      '# 变更步骤',
+      '## 新增 set',
+      '## 切量',
+      '### 灰度切量',
+      '## 删除老 set',
     ].join('\n')
 
-    expect(numberMarkdownHeadingsText(input)).toBe([
-      '# 故障自愈方案',
-      '## 1. 背景',
-      '## 2. 当前故障处理痛点',
-      '### 2.1. 告警分发',
-      '### 2.2. 故障定位',
+    const numbered = numberMarkdownHeadingsText(input)
+    expect(numbered).toBe([
+      '# 1. 变更步骤',
+      '## 1.1. 新增 set',
+      '## 1.2. 切量',
+      '### 1.2.1. 灰度切量',
+      '## 1.3. 删除老 set',
     ].join('\n'))
+
+    expect(numberMarkdownHeadingsText(numbered)).toBe(numbered)
   })
 
   it('numbers H1 headings when multiple H1 headings exist', () => {

@@ -3,11 +3,8 @@
  *
  * Scans the document while skipping leading YAML frontmatter and fenced code
  * blocks, strips any existing numeric prefix (`1. `, `2.1. `, `2.1 `), and
- * assigns hierarchical numbers (`1. `, `2.1. `, `2.1.1. `).
- *
- * When a document starts with a single top-level H1 followed by H2+ sections,
- * that H1 is treated as the document title and left unnumbered so the sections
- * start at `1. `, `2. `, …
+ * assigns hierarchical numbers (`1. `, `1.1. `, `1.1.1. `) starting from the
+ * shallowest heading level in the document.
  */
 import type { ChangeSpec } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
@@ -97,19 +94,13 @@ function computeHeadingUpdates(lines: readonly string[]): Map<number, string> {
   const updates = new Map<number, string>()
   if (headings.length === 0) return updates
 
-  const h1Count = headings.filter((h) => h.level === 1).length
-  const hasDeeper = headings.some((h) => h.level > 1)
-  const skipFirstH1 = h1Count === 1 && hasDeeper && headings[0]?.level === 1
-  const targetHeadings = skipFirstH1 ? headings.slice(1) : headings
-  if (targetHeadings.length === 0) return updates
-
   let baseLevel = 6
-  for (const h of targetHeadings) {
+  for (const h of headings) {
     if (h.level < baseLevel) baseLevel = h.level
   }
 
   const counters: number[] = []
-  for (const h of targetHeadings) {
+  for (const h of headings) {
     const depth = Math.max(0, h.level - baseLevel)
     counters.length = depth + 1
     for (let d = 0; d < depth; d++) {
