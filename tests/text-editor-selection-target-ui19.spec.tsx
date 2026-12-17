@@ -219,3 +219,50 @@ it('keeps focus in the markdown editor after selecting text so Cmd+B and context
   await flush()
   expect(editor.state.doc.toString()).toBe('> **你**好世界')
 })
+
+it('opens the selection insert popup on right-click over a table widget selection in markdown live mode', async () => {
+  const insert = vi.fn((_input: unknown) => true)
+  setClueSelectionActionContext({ onInsert: insert })
+  const ctx = context()
+  const tableDoc = [
+    'Intro paragraph',
+    '',
+    '| ID | Name | Status |',
+    '| --- | --- | --- |',
+    '| 8 | lct_yuwai_server | running |',
+    '| 9 | wx_gw_agent | closed |',
+  ].join('\n')
+  root = renderRoot(createElement(TextEditor, {
+    ...fileProps(ctx, '/repo/table.md'),
+    toolbar: 'self',
+    content: tableDoc,
+    scope: { sessionId: 's', cwd: '/repo' },
+    resolveSelectionTarget: () => target(ctx, 's', '/repo/table.md'),
+  }))
+  await flush()
+  const liveButton = [...root.container.querySelectorAll<HTMLButtonElement>('button')].find(button => /live/iu.test(button.textContent ?? ''))!
+  expect(liveButton).toBeDefined()
+  act(() => { liveButton.click() })
+  await flush()
+  const tableCell = root.container.querySelector<HTMLTableCellElement>('.cm-live-table td')
+  expect(tableCell).not.toBeNull()
+  const range = document.createRange()
+  range.selectNodeContents(tableCell!)
+  const selection = window.getSelection()!
+  selection.removeAllRanges()
+  selection.addRange(range)
+  const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 110 })
+  act(() => { tableCell!.dispatchEvent(event) })
+  await flush()
+  expect(event.defaultPrevented).toBe(true)
+  expect(document.querySelector('[data-clue-selection-menu]')).not.toBeNull()
+  const insertBtn = document.querySelector<HTMLButtonElement>('[data-clue-selection-action="insertMain"]')!
+  expect(insertBtn).not.toBeNull()
+  act(() => { insertBtn.click() })
+  await flush()
+  expect(insert).toHaveBeenCalledTimes(1)
+  expect(insert).toHaveBeenCalledWith(expect.objectContaining({
+    sessionId: 's',
+    selection: tableCell!.textContent,
+  }))
+})

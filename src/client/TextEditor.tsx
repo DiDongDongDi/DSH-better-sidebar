@@ -745,36 +745,6 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
                   return true
                 }
               }
-              // Fallback for markdown live-preview widgets (tables, code blocks,
-              // HTML blocks) that produce a native DOM selection.
-              if (markdown && modeRef.current === 'live') {
-                const domSel = window.getSelection()
-                const host = hostRef.current
-                if (
-                  domSel !== null
-                  && !domSel.isCollapsed
-                  && domSel.anchorNode !== null
-                  && domSel.focusNode !== null
-                  && host !== null
-                  && host.contains(domSel.anchorNode)
-                  && host.contains(domSel.focusNode)
-                ) {
-                  const text = domSel.toString()
-                  if (text.trim() !== '') {
-                    event.preventDefault()
-                    const source = view.state.doc.toString()
-                    const lines = linesOfSelection(source, text)
-                    setSelectionActionTarget(resolverRef.current?.())
-                    selectionPopup.show(
-                      selectionInsertOf(path, scope.cwd, lines ?? undefined, text),
-                      event.clientX,
-                      event.clientY,
-                      text,
-                    )
-                    return true
-                  }
-                }
-              }
               return false
             },
           }),
@@ -1575,6 +1545,46 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     )
   }
 
+  /**
+   * Selection popup fallback for markdown live-preview widgets (tables,
+   * code blocks, HTML blocks): CodeMirror widgets ignore DOM events by
+   * default (`WidgetType.prototype.ignoreEvent` returns `true`), so a
+   * right-click over a native DOM selection inside a widget never reaches
+   * `CodeMirrorView.domEventHandlers`. Listening on the CodeMirror host
+   * container catches the bubbled `contextmenu` event after CodeMirror's
+   * own handler has had a chance to handle editor selections.
+   */
+  const handleLiveContextMenu = (event: React.MouseEvent<HTMLDivElement>): void => {
+    if (event.defaultPrevented) return
+    if (!markdown || mode !== 'live') return
+    const domSel = window.getSelection()
+    const host = hostRef.current
+    if (
+      domSel === null
+      || domSel.isCollapsed
+      || domSel.anchorNode === null
+      || domSel.focusNode === null
+      || host === null
+      || !host.contains(domSel.anchorNode)
+      || !host.contains(domSel.focusNode)
+    ) {
+      return
+    }
+    const text = domSel.toString()
+    if (text.trim() === '') return
+    event.preventDefault()
+    const view = viewRef.current
+    const source = view !== null ? view.state.doc.toString() : mdText
+    const lines = linesOfSelection(source, text)
+    setSelectionActionTarget(resolverRef.current?.())
+    selectionPopup.show(
+      selectionInsertOf(path, scope.cwd, lines ?? undefined, text),
+      event.clientX,
+      event.clientY,
+      text,
+    )
+  }
+
   const handleMarkdownFormat = useCallback((action: MarkdownFormatAction): void => {
     const view = viewRef.current
     if (view === null) return
@@ -1711,6 +1721,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
             <div
               className={css.editorCm}
               ref={hostRef}
+              onContextMenu={handleLiveContextMenu}
             />
           </div>
         </>
