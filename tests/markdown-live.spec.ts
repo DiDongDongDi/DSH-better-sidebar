@@ -3,10 +3,11 @@
  * hides markdown syntax and (for blocks) swaps in a widget.
  */
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { EditorSelection, EditorState } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import { buildLiveDecorations } from '../src/client/markdown-live.ts'
+import { buildLiveDecorations, markdownLiveExtensions } from '../src/client/markdown-live.ts'
 
 const host = {
   resolveImage: (destination: string) => destination.startsWith('http') ? destination : `/media/${destination}`,
@@ -303,5 +304,107 @@ describe('markdown live preview', () => {
     expect(rootClasses).toContain('cm-live-codeblock-wrap')
     expect(rootClasses).toContain('cm-live-image-wrap')
     expect(measureCalls).toBe(2)
+  })
+
+  it('opens rendered external and local links on plain left-click without moving the cursor', () => {
+    const doc = [
+      'See [Example](https://example.com/docs) and https://example.com/bare',
+      'Also [Guide](./guide.md) and [Bad](javascript:alert(1))',
+      '',
+      'cursor line',
+    ].join('\n')
+    const openedFiles: string[] = []
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const parent = document.createElement('div')
+    document.body.appendChild(parent)
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc,
+        selection: EditorSelection.cursor(doc.length),
+        extensions: [
+          markdown({ base: markdownLanguage }),
+          markdownLiveExtensions({
+            resolveImage: () => undefined,
+            openFile: (dest: string) => { openedFiles.push(dest) },
+          }),
+        ],
+      }),
+    })
+    try {
+      const initialHead = view.state.selection.main.head
+      const links = [...view.contentDOM.querySelectorAll<HTMLElement>('.cm-live-link[data-href]')]
+      expect(links.map(el => el.getAttribute('data-href'))).toEqual([
+        'https://example.com/docs',
+        'https://example.com/bare',
+        './guide.md',
+      ])
+
+      // Plain left-click on external markdown link opens it and keeps cursor off that line.
+      const extEvent = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })
+      links[0]!.dispatchEvent(extEvent)
+      expect(extEvent.defaultPrevented).toBe(true)
+      expect(openSpy).toHaveBeenCalledWith('https://example.com/docs', '_blank', 'noopener,noreferrer')
+      expect(view.state.selection.main.head).toBe(initialHead)
+
+      // Plain left-click on bare URL opens it.
+      const bareEvent = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })
+      links[1]!.dispatchEvent(bareEvent)
+      expect(bareEvent.defaultPrevented).toBe(true)
+      expect(openSpy).toHaveBeenCalledWith('https://example.com/bare', '_blank', 'noopener,noreferrer')
+
+      // Plain left-click on local .md link calls host.openFile.
+      const localEvent = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })
+      links[2]!.dispatchEvent(localEvent)
+      expect(localEvent.defaultPrevented).toBe(true)
+      expect(openedFiles).toEqual(['./guide.md'])
+      expect(view.state.selection.main.head).toBe(initialHead)
+
+      // Alt+click falls through so the user can edit the link directly.
+      const altEvent = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, altKey: true })
+      links[0]!.dispatchEvent(altEvent)
+      expect(openSpy).toHaveBeenCalledTimes(2)
+    } finally {
+      view.destroy()
+      parent.remove()
+      openSpy.mockRestore()
+    }
+  })
+
+  it('opens local links inside live tables on click without editing the table', () => {
+    const doc = [
+      'intro',
+      '',
+      '| Doc |',
+      '| --- |',
+      '| [Report](./report.html) |',
+      '',
+    ].join('\n')
+    const openedFiles: string[] = []
+    const state = stateFor(doc, 0)
+    const set = buildLiveDecorations(state, [{ from: 0, to: doc.length }], {
+      resolveImage: () => undefined,
+      openFile: (dest: string) => { openedFiles.push(dest) },
+    })
+    let linkEl: HTMLAnchorElement | null = null
+    let tableWidget: { ignoreEvent?: (event: Event) => boolean } | undefined
+    const cursor = set.iter()
+    while (cursor.value !== null) {
+      const widget = cursor.value.spec?.widget as { toDOM?: () => HTMLElement; ignoreEvent?: (event: Event) => boolean } | undefined
+      const dom = widget?.toDOM?.()
+      const a = dom?.querySelector<HTMLAnchorElement>('table a.cm-live-link') ?? null
+      if (a !== null) {
+        linkEl = a
+        tableWidget = widget
+      }
+      cursor.next()
+    }
+    expect(linkEl).not.toBeNull()
+    expect(linkEl!.textContent).toBe('Report')
+    const clickEvt = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })
+    Object.defineProperty(clickEvt, 'target', { value: linkEl })
+    expect(tableWidget?.ignoreEvent?.(clickEvt)).toBe(true)
+    linkEl!.click()
+    expect(openedFiles).toEqual(['./report.html'])
   })
 })

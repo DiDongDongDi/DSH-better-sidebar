@@ -24,6 +24,8 @@ import {
 } from '@codemirror/view'
 import DOMPurify from 'dompurify'
 import { markdownFrontmatterSpan } from './markdown-frontmatter.ts'
+import { extractMarkdownOutline } from './markdown-headings.ts'
+import { githubHeadingSlug } from './markdown-navigation.ts'
 import { loadChunk } from './chunk-loader.ts'
 import { sanitizeSvg } from './mermaid-sanitize.ts'
 import { isDarkScheme } from './theme.ts'
@@ -284,12 +286,58 @@ class WikiFileLinkWidget extends WidgetType {
 }
 
 class HtmlWidget extends WidgetType {
-  constructor(readonly html: string) { super() }
+  constructor(readonly html: string, readonly host: MarkdownLiveHost) { super() }
   override eq(other: WidgetType): boolean { return other instanceof HtmlWidget && other.html === this.html }
-  toDOM(): HTMLElement {
+  override ignoreEvent(event: Event): boolean {
+    if (event instanceof MouseEvent && (event.altKey || event.shiftKey)) return false
+    const target = event.target
+    return typeof Element !== 'undefined' && target instanceof Element && target.closest('a[href]') !== null
+  }
+  toDOM(view?: EditorView): HTMLElement {
     const div = document.createElement('div')
     div.className = 'cm-live-html'
     div.innerHTML = this.html
+    for (const a of div.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+      const raw = a.getAttribute('href') ?? ''
+      const external = safeUrl(raw)
+      if (external !== null) {
+        a.target = '_blank'
+        a.rel = 'noopener noreferrer'
+        a.addEventListener('mousedown', (event) => {
+          if (event.button !== 0 || event.altKey || event.shiftKey) return
+          event.stopPropagation()
+        })
+        a.addEventListener('click', (event) => {
+          if (event.altKey || event.shiftKey) {
+            event.preventDefault()
+            return
+          }
+          event.stopPropagation()
+        })
+        continue
+      }
+      const local = safeLocalLink(raw)
+      if (local !== null && (local.startsWith('#') || this.host.openFile !== undefined)) {
+        a.addEventListener('mousedown', (event) => {
+          if (event.button !== 0 || event.altKey || event.shiftKey) return
+          event.preventDefault()
+          event.stopPropagation()
+        })
+        a.addEventListener('click', (event) => {
+          if (event.altKey || event.shiftKey) {
+            event.preventDefault()
+            return
+          }
+          event.preventDefault()
+          event.stopPropagation()
+          if (view !== undefined) {
+            openLiveLink(view, local, this.host)
+          } else if (!local.startsWith('#')) {
+            this.host.openFile?.(local)
+          }
+        })
+      }
+    }
     return div
   }
 }
@@ -311,11 +359,40 @@ interface TableRowData {
 
 const BARE_URL_RE = /https?:\/\/[^\s<>()[\]'"`，。、；：！？（）【】《》「」『』]+/gu
 const TRAILING_URL_PUNCT_RE = /[.,;:!?)}\]>]+$/u
+const LINK_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/iu
+const WINDOWS_DRIVE_RE = /^[a-z]:[\\/]/iu
+const LOCAL_FILE_EXT_RE = /\.(?:md|markdown|html?)$/iu
+
+function unwrapLinkDestination(raw: string): string {
+  const trimmed = raw.trim()
+  if (trimmed.startsWith('<') && trimmed.endsWith('>')) {
+    return trimmed.slice(1, -1).trim()
+  }
+  return trimmed
+}
 
 function safeUrl(raw: string): string | null {
-  const trimmed = raw.trim()
-  if (/^(?:https?:\/\/|mailto:)/iu.test(trimmed)) return trimmed
+  const dest = unwrapLinkDestination(raw)
+  if (/^(?:https?:\/\/|mailto:)/iu.test(dest)) return dest
   return null
+}
+
+function safeLocalLink(raw: string): string | null {
+  const dest = unwrapLinkDestination(raw)
+  if (dest === '') return null
+  if (dest.startsWith('#')) return dest
+  if (dest.startsWith('//') || dest.includes('?')) return null
+  if (LINK_SCHEME_RE.test(dest) && !WINDOWS_DRIVE_RE.test(dest)) return null
+  const hashAt = dest.indexOf('#')
+  const pathPart = hashAt === -1 ? dest : dest.slice(0, hashAt)
+  let decoded = pathPart
+  try {
+    decoded = decodeURIComponent(pathPart)
+  } catch {
+    // Keep raw path when a literal `%` is present.
+  }
+  if (!LOCAL_FILE_EXT_RE.test(decoded)) return null
+  return dest
 }
 
 function splitBareUrls(text: string): TableInlineToken[] {
@@ -340,7 +417,12 @@ function splitBareUrls(text: string): TableInlineToken[] {
   return out
 }
 
-function renderInlineTokens(parent: Node, tokens: readonly TableInlineToken[]): void {
+function renderInlineTokens(
+  parent: Node,
+  tokens: readonly TableInlineToken[],
+  host: MarkdownLiveHost,
+  view?: EditorView,
+): void {
   for (const token of tokens) {
     if (token.kind === 'text') {
       parent.appendChild(document.createTextNode(token.text))
@@ -375,17 +457,51 @@ function renderInlineTokens(parent: Node, tokens: readonly TableInlineToken[]): 
     if (token.kind === 'link') {
       const a = document.createElement('a')
       a.className = 'cm-live-link'
-      a.href = token.href
-      a.target = '_blank'
-      a.rel = 'noopener noreferrer'
-      a.addEventListener('mousedown', (event) => { event.stopPropagation() })
-      a.addEventListener('click', (event) => { event.stopPropagation() })
-      renderInlineTokens(a, token.children)
+      const external = safeUrl(token.href)
+      if (external !== null) {
+        a.href = external
+        a.target = '_blank'
+        a.rel = 'noopener noreferrer'
+        a.addEventListener('mousedown', (event) => {
+          if (event.button !== 0 || event.altKey || event.shiftKey) return
+          event.stopPropagation()
+        })
+        a.addEventListener('click', (event) => {
+          if (event.altKey || event.shiftKey) {
+            event.preventDefault()
+            return
+          }
+          event.stopPropagation()
+        })
+      } else {
+        a.href = '#'
+        a.title = token.href
+        a.dataset.href = token.href
+        a.addEventListener('mousedown', (event) => {
+          if (event.button !== 0 || event.altKey || event.shiftKey) return
+          event.preventDefault()
+          event.stopPropagation()
+        })
+        a.addEventListener('click', (event) => {
+          if (event.altKey || event.shiftKey) {
+            event.preventDefault()
+            return
+          }
+          event.preventDefault()
+          event.stopPropagation()
+          if (view !== undefined) {
+            openLiveLink(view, token.href, host)
+          } else if (!token.href.startsWith('#')) {
+            host.openFile?.(token.href)
+          }
+        })
+      }
+      renderInlineTokens(a, token.children, host, view)
       parent.appendChild(a)
       continue
     }
     const el = document.createElement(token.kind)
-    renderInlineTokens(el, token.children)
+    renderInlineTokens(el, token.children, host, view)
     parent.appendChild(el)
   }
 }
@@ -394,13 +510,19 @@ class TableWidget extends WidgetType {
   constructor(
     readonly rows: readonly TableRowData[],
     readonly alignments: readonly TableAlign[],
+    readonly host: MarkdownLiveHost,
   ) { super() }
   override eq(other: WidgetType): boolean {
     return other instanceof TableWidget
       && JSON.stringify(other.alignments) === JSON.stringify(this.alignments)
       && JSON.stringify(other.rows) === JSON.stringify(this.rows)
   }
-  toDOM(): HTMLElement {
+  override ignoreEvent(event: Event): boolean {
+    if (event instanceof MouseEvent && (event.altKey || event.shiftKey)) return false
+    const target = event.target
+    return typeof Element !== 'undefined' && target instanceof Element && target.closest('a.cm-live-link') !== null
+  }
+  toDOM(view?: EditorView): HTMLElement {
     const wrap = document.createElement('div')
     wrap.className = 'cm-live-table-wrap'
     const table = document.createElement('table')
@@ -411,7 +533,7 @@ class TableWidget extends WidgetType {
         const el = document.createElement(row.header ? 'th' : 'td')
         const align = this.alignments[colIndex]
         if (align !== null && align !== undefined) el.style.textAlign = align
-        renderInlineTokens(el, cell)
+        renderInlineTokens(el, cell, this.host, view)
         tr.append(el)
       })
       table.append(tr)
@@ -586,10 +708,16 @@ function parseTableAlignments(line: string): TableAlign[] {
   })
 }
 
-function linkHrefOf(state: EditorState, node: MdNode): string | null {
+function linkHrefOf(state: EditorState, node: MdNode, host: MarkdownLiveHost): string | null {
   const urlNode = childrenOf(node).find(child => child.name === 'URL')
   if (urlNode === undefined) return null
-  return safeUrl(state.sliceDoc(urlNode.from, urlNode.to))
+  const raw = state.sliceDoc(urlNode.from, urlNode.to)
+  const external = safeUrl(raw)
+  if (external !== null) return external
+  const local = safeLocalLink(raw)
+  if (local === null) return null
+  if (local.startsWith('#') || host.openFile !== undefined) return local
+  return null
 }
 
 function buildInlineTokensFromRange(
@@ -636,7 +764,7 @@ function buildInlineTokensFromRange(
       const code = unescapeTablePipe(state.sliceDoc(innerFrom, innerTo))
       tokens.push({ kind: 'code', text: code })
     } else if (child.name === 'Link') {
-      const href = linkHrefOf(state, child)
+      const href = linkHrefOf(state, child, host)
       const subNodes = childrenOf(child)
       const linkMarks = subNodes.filter(sub => sub.name === 'LinkMark')
       const open = linkMarks[0]
@@ -653,7 +781,7 @@ function buildInlineTokensFromRange(
         tokens.push(...labelTokens)
       }
     } else if (child.name === 'Autolink') {
-      const href = linkHrefOf(state, child)
+      const href = linkHrefOf(state, child, host)
       const rawUrl = state.sliceDoc(cFrom, cTo).replace(/^<|>$/gu, '')
       if (href !== null) {
         tokens.push({ kind: 'link', href, children: [{ kind: 'text', text: rawUrl }] })
@@ -841,7 +969,7 @@ export function buildLiveDecorations(
           if (name === 'HTMLBlock') {
             const html = sanitizedHtml(state.sliceDoc(ref.from, ref.to))
             if (html !== null) {
-              addReplace(span.from, span.to, Decoration.replace({ widget: new HtmlWidget(html), block: true }))
+              addReplace(span.from, span.to, Decoration.replace({ widget: new HtmlWidget(html, host), block: true }))
               covered.push(span)
               return false
             }
@@ -850,7 +978,7 @@ export function buildLiveDecorations(
           if (name === 'Table') {
             const { rows, alignments } = tableData(state, node, host)
             if (rows.length > 0) {
-              addReplace(span.from, span.to, Decoration.replace({ widget: new TableWidget(rows, alignments), block: true }))
+              addReplace(span.from, span.to, Decoration.replace({ widget: new TableWidget(rows, alignments, host), block: true }))
               covered.push(span)
             }
             return false
@@ -878,7 +1006,7 @@ export function buildLiveDecorations(
         const style = STYLE[name]
         if (style !== undefined) {
           const isLink = name === 'Link' || name === 'Autolink'
-          const href = isLink ? (linkHrefOf(state, node) ?? undefined) : undefined
+          const href = isLink ? (linkHrefOf(state, node, host) ?? undefined) : undefined
           if (isLink) linkSpans.push({ from: ref.from, to: ref.to })
           styles.push({ from: ref.from, to: ref.to, className: style, link: name === 'Link', href })
         }
@@ -1287,18 +1415,78 @@ const liveMediaMeasurePlugin = ViewPlugin.fromClass(class {
   }
 })
 
-const liveLinkClickHandler = EditorView.domEventHandlers({
-  mousedown(event) {
-    if (!event.metaKey && !event.ctrlKey) return false
-    const target = event.target instanceof Element ? event.target.closest<HTMLElement>('.cm-live-link[data-href]') : null
-    const raw = target?.getAttribute('data-href')
-    const href = raw !== null && raw !== undefined ? safeUrl(raw) : null
-    if (href === null) return false
-    event.preventDefault()
-    window.open(href, '_blank', 'noopener,noreferrer')
+function jumpToLiveAnchor(view: EditorView, rawFragment: string): boolean {
+  const stripped = rawFragment.startsWith('#') ? rawFragment.slice(1) : rawFragment
+  let fragment = stripped
+  try {
+    fragment = decodeURIComponent(stripped)
+  } catch {
+    // Keep raw fragment on malformed percent encoding.
+  }
+  if (fragment === '') {
+    view.dispatch({ effects: EditorView.scrollIntoView(0, { y: 'start', yMargin: 12 }) })
     return true
-  },
-})
+  }
+  const targetSlug = githubHeadingSlug(fragment)
+  if (targetSlug === '') return false
+  const doc = view.state.doc
+  const lines: string[] = []
+  for (let i = 1; i <= doc.lines; i += 1) lines.push(doc.line(i).text)
+  const headings = extractMarkdownOutline(lines)
+  const taken = new Set<string>()
+  for (const item of headings) {
+    const base = githubHeadingSlug(item.text)
+    if (base === '') continue
+    let id = base
+    for (let suffix = 1; taken.has(id); suffix += 1) id = `${base}-${suffix}`
+    taken.add(id)
+    if (id === fragment || id === targetSlug) {
+      const lineNum = Math.min(Math.max(1, item.lineNumber), doc.lines)
+      const line = doc.line(lineNum)
+      view.dispatch({
+        effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 12 }),
+      })
+      return true
+    }
+  }
+  return false
+}
+
+function openLiveLink(view: EditorView, raw: string, host: MarkdownLiveHost): boolean {
+  const external = safeUrl(raw)
+  if (external !== null) {
+    window.open(external, '_blank', 'noopener,noreferrer')
+    return true
+  }
+  const local = safeLocalLink(raw)
+  if (local === null) return false
+  if (local.startsWith('#')) {
+    return jumpToLiveAnchor(view, local)
+  }
+  if (host.openFile !== undefined) {
+    host.openFile(local)
+    return true
+  }
+  return false
+}
+
+function liveLinkClickHandler(host: MarkdownLiveHost): Extension {
+  return EditorView.domEventHandlers({
+    mousedown(event, view) {
+      // Plain left-click (and Cmd/Ctrl+click) opens rendered links directly.
+      // Alt+click / Shift+click fall through to CodeMirror for editing/selection.
+      if (event.button !== 0 || event.altKey || event.shiftKey) return false
+      const target = event.target instanceof Element
+        ? event.target.closest<HTMLElement>('.cm-live-link[data-href]')
+        : null
+      const raw = target?.getAttribute('data-href')
+      if (raw === null || raw === undefined) return false
+      if (!openLiveLink(view, raw, host)) return false
+      event.preventDefault()
+      return true
+    },
+  })
+}
 
 function fullDocRanges(state: EditorState): Span[] {
   const len = state.doc.length
@@ -1329,7 +1517,7 @@ export function markdownLiveExtensions(host: MarkdownLiveHost): Extension {
   return [
     liveTheme,
     EditorView.editorAttributes.of({ class: 'cm-live' }),
-    liveLinkClickHandler,
+    liveLinkClickHandler(host),
     liveMediaMeasurePlugin,
     liveField(host),
   ]
