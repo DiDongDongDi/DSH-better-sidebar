@@ -34,6 +34,13 @@ export const builtinTabPlugins: readonly PluginEntry[] = [
     install: 'cd ~/.dsh && dsh plugin --profile web add dsh-better-sidebar && dsh plugin --profile web add git+https://github.com/Fisfzy/ego-browser.git',
   },
   {
+    id: '@huoweifang/dsh-mindmap',
+    name: 'dsh-mindmap 思维导图',
+    url: 'https://github.com/IsaacHuo/dsh-mindmap',
+    description: '大纲笔记与实时思维导图插件：键盘快速写多级大纲，一键切换实时思维导图，支持导入导出 Markdown/OPML/PNG/SVG、自动备份及 AI 变更留痕审阅。',
+    install: 'cd ~/.dsh && dsh plugin --profile web add "github:IsaacHuo/dsh-mindmap#v0.4.0"',
+  },
+  {
     id: '@local/dsh-session-sources',
     name: () => t('pluginSessionSourcesName'),
     url: 'https://github.com/CCColastic/dsh-session-sources',
