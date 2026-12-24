@@ -21,6 +21,7 @@ import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import { EditorState, Prec } from '@codemirror/state'
 import { EditorView as CodeMirrorView, keymap, lineNumbers } from '@codemirror/view'
+import { indentUnit } from '@codemirror/language'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { openSearchPanel } from '@codemirror/search'
 import { IconCheckOutlineRegular, IconSearchOutlineRegular, MarkdownDelegateProvider, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -35,7 +36,7 @@ import { api, htmlUrl, SidebarApiError } from './api.ts'
 import { hostHttpBase } from './desktop-env.ts'
 import { markdownPreviewSource } from './markdown-frontmatter.ts'
 import { markdownTaskMarkers } from './markdown-task.ts'
-import { continueMarkdownListOnEnter, indentMarkdownList, outdentMarkdownList } from './markdown-list.ts'
+import { continueMarkdownListOnEnter, indentMarkdownList, insertSpacesOnTab, outdentMarkdownList } from './markdown-list.ts'
 import { toggleMarkdownBold } from './markdown-bold.ts'
 import {
   applyMarkdownFormat,
@@ -591,6 +592,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
         lineNumbers(),
         history(),
         EditorState.tabSize.of(2),
+        indentUnit.of('  '),
         CodeMirrorView.contentAttributes.of({ spellcheck: 'false' }),
         cmSurfaceTheme,
         // The landing flash's range field and its per-line decorations
@@ -684,8 +686,9 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
             },
             {
               key: 'Tab',
+              preventDefault: true,
               stopPropagation: true,
-              run: indentMarkdownList,
+              run: (view: CodeMirrorView) => indentMarkdownList(view) || insertSpacesOnTab(view),
               shift: outdentMarkdownList,
             },
           ] : []),

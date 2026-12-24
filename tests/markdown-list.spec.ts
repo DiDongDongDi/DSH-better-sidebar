@@ -6,7 +6,7 @@
  */
 import { EditorState } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
-import { markdownListEnter, markdownListIndent } from '../src/client/markdown-list.ts'
+import { markdownListEnter, markdownListIndent, markdownTabSpaces } from '../src/client/markdown-list.ts'
 
 function pressEnter(doc: string, cursor: number) {
   const state = EditorState.create({ doc, selection: { anchor: cursor } })
@@ -195,5 +195,25 @@ describe('markdown list enter', () => {
     expect(pressEnter('plain text', 10)).toBeNull()
     const fenced = '```\n   i. code\n```'
     expect(pressEnter(fenced, at(fenced, '   i. code'))).toBeNull()
+  })
+})
+
+describe('markdown tab spaces', () => {
+  it('inserts two spaces instead of a literal tab on non-list lines', () => {
+    const state = EditorState.create({ doc: 'hello', selection: { anchor: 0 } })
+    const spec = markdownTabSpaces(state)
+    expect(spec).not.toBeNull()
+    const next = state.update(spec!).state
+    expect(next.doc.toString()).toBe('  hello')
+    expect(next.doc.toString().includes('\t')).toBe(false)
+    expect(next.selection.main.head).toBe(2)
+  })
+
+  it('indents every selected line with two spaces for multi-line selections', () => {
+    const state = EditorState.create({ doc: 'line1\nline2', selection: { anchor: 0, head: 11 } })
+    const spec = markdownTabSpaces(state)
+    expect(spec).not.toBeNull()
+    const next = state.update(spec!).state
+    expect(next.doc.toString()).toBe('  line1\n  line2')
   })
 })

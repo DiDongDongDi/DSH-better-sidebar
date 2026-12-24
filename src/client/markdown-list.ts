@@ -744,6 +744,54 @@ export function outdentMarkdownList(view: EditorView): boolean {
   return runListIndent(view, -1)
 }
 
+/**
+ * Fallback Tab handler for non-list lines in markdown: inserts spaces instead
+ * of a literal `\t` character (2 spaces at the cursor, or 2 spaces at the start
+ * of each selected line when the selection spans multiple lines).
+ */
+export function markdownTabSpaces(state: EditorState): TransactionSpec | null {
+  if (state.readOnly) return null
+  const indent = ' '.repeat(TAB_COLS)
+  const multiline = state.selection.ranges.some(
+    range => state.doc.lineAt(range.from).number !== state.doc.lineAt(range.to).number,
+  )
+  if (!multiline) {
+    return state.changeByRange(range => ({
+      changes: { from: range.from, to: range.to, insert: indent },
+      range: EditorSelection.cursor(range.from + indent.length),
+    }))
+  }
+  const lines = Array.from({ length: state.doc.lines }, (_, i) => state.doc.line(i + 1).text)
+  const selected = selectedLineIndexes(state)
+  const next = lines.slice()
+  for (const index of selected) {
+    next[index] = indent + lineAt(lines, index)
+  }
+  const changes: ChangeSpec[] = []
+  for (const index of selected) {
+    const line = state.doc.line(index + 1)
+    changes.push({ from: line.from, to: line.to, insert: lineAt(next, index) })
+  }
+  const ranges = state.selection.ranges.map(range => EditorSelection.range(
+    mapPos(state, lines, next, range.anchor),
+    mapPos(state, lines, next, range.head),
+  ))
+  return {
+    changes,
+    selection: EditorSelection.create(ranges, state.selection.mainIndex),
+    userEvent: 'input.indent',
+  }
+}
+
+/** Insert spaces on Tab when the cursor is not on a markdown list item. */
+export function insertSpacesOnTab(view: EditorView): boolean {
+  if (view.composing) return false
+  const spec = markdownTabSpaces(view.state)
+  if (spec === null) return false
+  view.dispatch(spec)
+  return true
+}
+
 /** Enter on a markdown list item. Returns false when the cursor is not on one. */
 export function continueMarkdownListOnEnter(view: EditorView): boolean {
   if (view.composing) return false
