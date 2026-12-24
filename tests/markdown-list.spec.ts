@@ -4,9 +4,11 @@
  * it), the number follows the level it joins, and the caret stays on the same
  * character. Paragraphs, fences and frontmatter do not consume Tab.
  */
-import { EditorState } from '@codemirror/state'
+import { EditorState, Prec } from '@codemirror/state'
+import { keymap } from '@codemirror/view'
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { describe, expect, it } from 'vitest'
-import { markdownListEnter, markdownListIndent, markdownTabSpaces, orderedListMarkerForDepth } from '../src/client/markdown-list.ts'
+import { continueMarkdownListOnEnter, markdownListEnter, markdownListIndent, markdownTabSpaces, orderedListMarkerForDepth } from '../src/client/markdown-list.ts'
 
 function pressEnter(doc: string, cursor: number) {
   const state = EditorState.create({ doc, selection: { anchor: cursor } })
@@ -195,6 +197,21 @@ describe('markdown list enter', () => {
     expect(pressEnter('plain text', 10)).toBeNull()
     const fenced = '```\n   i. code\n```'
     expect(pressEnter(fenced, at(fenced, '   i. code'))).toBeNull()
+  })
+
+  it('beats @codemirror/lang-markdown Prec.high Enter handler when registered with Prec.highest', () => {
+    const doc = '3. 故障处理慢：\n   a. 故障处理的工具没有集中到一起'
+    const state = EditorState.create({
+      doc,
+      selection: { anchor: doc.length },
+      extensions: [
+        markdown({ base: markdownLanguage }),
+        Prec.highest(keymap.of([{ key: 'Enter', run: continueMarkdownListOnEnter }])),
+      ],
+    })
+    const facets = state.facet(keymap)
+    const enterHandlers = facets.flat().filter(binding => binding.key === 'Enter')
+    expect(enterHandlers[0]?.run).toBe(continueMarkdownListOnEnter)
   })
 })
 

@@ -696,7 +696,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
           ...historyKeymap,
         ]),
         ...(markdown ? [
-          Prec.high(keymap.of([
+          Prec.highest(keymap.of([
             {
               key: 'Enter',
               run: (view) => exitEmptyMarkdownBlockquote(view) || continueMarkdownListOnEnter(view),
