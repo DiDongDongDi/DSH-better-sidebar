@@ -6,7 +6,7 @@
  */
 import { EditorState } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
-import { markdownListEnter, markdownListIndent, markdownTabSpaces } from '../src/client/markdown-list.ts'
+import { markdownListEnter, markdownListIndent, markdownTabSpaces, orderedListMarkerForDepth } from '../src/client/markdown-list.ts'
 
 function pressEnter(doc: string, cursor: number) {
   const state = EditorState.create({ doc, selection: { anchor: cursor } })
@@ -215,5 +215,18 @@ describe('markdown tab spaces', () => {
     expect(spec).not.toBeNull()
     const next = state.update(spec!).state
     expect(next.doc.toString()).toBe('  line1\n  line2')
+  })
+})
+
+describe('ordered list display markers', () => {
+  it('cycles decimal, lower-alpha, and lower-roman by depth', () => {
+    expect(orderedListMarkerForDepth(2, 1)).toBe('2.')
+    expect(orderedListMarkerForDepth(2, 2)).toBe('b.')
+    expect(orderedListMarkerForDepth(3, 3)).toBe('iii.')
+    expect(orderedListMarkerForDepth(2, 4)).toBe('2.')
+    expect(orderedListMarkerForDepth(2, 5)).toBe('b.')
+    expect(orderedListMarkerForDepth(2, 6)).toBe('ii.')
+    expect(orderedListMarkerForDepth(27, 2)).toBe('aa.')
+    expect(orderedListMarkerForDepth(4, 3, ')')).toBe('iv)')
   })
 })

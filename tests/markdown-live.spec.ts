@@ -105,6 +105,46 @@ describe('markdown live preview', () => {
     expect(onTask.text).not.toContain('{ }')
   })
 
+  it('shows multi-level ordered markers as decimal, alpha, then roman off the cursor line', () => {
+    const doc = [
+      '1. root one',
+      '2. root two',
+      '   1. child one',
+      '   2. child two',
+      '      1. grandchild one',
+      '      2. grandchild two',
+      '',
+      'tail',
+      '',
+    ].join('\n')
+    const view = rendered(doc, doc.length)
+    expect(view.text).toContain('1. root one')
+    expect(view.text).toContain('2. root two')
+    expect(view.text).toContain('a. child one')
+    expect(view.text).toContain('b. child two')
+    expect(view.text).toContain('i. grandchild one')
+    expect(view.text).toContain('ii. grandchild two')
+  })
+
+  it('keeps the authored start number and the cursor line raw for ordered markers', () => {
+    const doc = '3. third\n4. fourth\n\ntail\n'
+    const away = rendered(doc, doc.length)
+    expect(away.text).toContain('3. third')
+    expect(away.text).toContain('4. fourth')
+
+    const nested = '1. root\n   1. child\n'
+    const onChild = rendered(nested, nested.indexOf('child'))
+    expect(onChild.text).toContain('   1. child')
+  })
+
+  it('counts bullet ancestors toward the ordered marker depth in live preview', () => {
+    const doc = '- root\n  1. child one\n  2. child two\n\ntail\n'
+    const view = rendered(doc, doc.length)
+    expect(view.text).toContain('• root')
+    expect(view.text).toContain('a. child one')
+    expect(view.text).toContain('b. child two')
+  })
+
   it('hides a closed frontmatter block until the cursor enters it', () => {
     const doc = '---\ntitle: Note\n---\n\n# After\n'
     const away = rendered(doc, doc.length)

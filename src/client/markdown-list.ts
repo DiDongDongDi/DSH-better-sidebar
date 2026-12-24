@@ -132,6 +132,35 @@ function formatOrderedNumber(kind: OrderedKind, n: number): string {
   }
 }
 
+/** CSS `lower-alpha` counter beyond `z`: spreadsheet-style `aa`, `ab`, … */
+function formatAlpha(n: number): string {
+  let rem = Math.max(1, Math.floor(n))
+  let out = ''
+  while (rem > 0) {
+    rem -= 1
+    out = String.fromCharCode(97 + (rem % 26)) + out
+    rem = Math.floor(rem / 26)
+  }
+  return out
+}
+
+/**
+ * Display marker for an ordered item at a nesting `depth` (1-based): the
+ * cycle decimal → lower-alpha → lower-roman repeats every three levels, so
+ * rendered previews do not need non-standard `a.` / `i.` source markers
+ * (standard markdown — and the source editor's Tab/Enter handling — stays
+ * numeric at every level).
+ */
+export function orderedListMarkerForDepth(number: number, depth: number, delimiter: '.' | ')' = '.'): string {
+  const level = (((Math.max(1, Math.floor(depth)) - 1) % 3) + 3) % 3
+  const body = level === 0
+    ? String(Math.max(0, Math.floor(number)))
+    : level === 1
+      ? formatAlpha(number)
+      : formatRoman(number, false)
+  return `${body}${delimiter}`
+}
+
 function isAsciiLetter(c: string): boolean {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }

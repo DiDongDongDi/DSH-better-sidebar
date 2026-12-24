@@ -27,6 +27,7 @@ import { markdownFrontmatterSpan } from './markdown-frontmatter.ts'
 import { extractMarkdownOutline } from './markdown-headings.ts'
 import { githubHeadingSlug } from './markdown-navigation.ts'
 import { loadChunk } from './chunk-loader.ts'
+import { orderedListMarkerForDepth } from './markdown-list.ts'
 import { sanitizeSvg } from './mermaid-sanitize.ts'
 import { isDarkScheme } from './theme.ts'
 import { t } from './locales.ts'
@@ -220,6 +221,52 @@ class BulletWidget extends WidgetType {
     span.textContent = '•'
     return span
   }
+}
+
+class OrderedMarkWidget extends WidgetType {
+  constructor(readonly text: string) { super() }
+  override eq(other: WidgetType): boolean {
+    return other instanceof OrderedMarkWidget && other.text === this.text
+  }
+  toDOM(): HTMLElement {
+    const span = document.createElement('span')
+    span.className = 'cm-live-ordered-marker'
+    span.textContent = this.text
+    return span
+  }
+}
+
+/**
+ * The display marker for an ordered item's `ListMark`: the ordinal counts
+ * from the list's first authored number (like the rendered preview), and
+ * the style cycles decimal → alpha → roman by list depth — the live twin
+ * of the `.editorMd` preview rules in sidebar.module.css. The source keeps
+ * its authored numeric marker; only inactive lines swap in this widget.
+ */
+function orderedMarkerText(state: EditorState, node: MdNode): string | null {
+  const listItem = node.parent
+  const list = listItem?.parent
+  if (listItem === null || listItem === undefined || list === null || list === undefined) return null
+  if (list.name !== 'OrderedList') return null
+  const match = /^(\d+)([.)])$/.exec(state.sliceDoc(node.from, node.to).trim())
+  if (match === null) return null
+  const delimiter = match[2] === ')' ? ')' : '.'
+  let depth = 0
+  for (let ancestor: MdNode | null = list; ancestor !== null; ancestor = ancestor.parent) {
+    if (ancestor.name === 'OrderedList' || ancestor.name === 'BulletList') depth += 1
+  }
+  const items = childrenOf(list).filter(child => child.name === 'ListItem')
+  const index = items.findIndex(child => child.from === listItem.from)
+  if (index < 0) return null
+  let start = 1
+  const firstMark = items[0] === undefined
+    ? undefined
+    : childrenOf(items[0]).find(child => child.name === 'ListMark')
+  if (firstMark !== undefined) {
+    const first = /^(\d+)/.exec(state.sliceDoc(firstMark.from, firstMark.to).trim())
+    if (first !== null) start = Number(first[1])
+  }
+  return orderedListMarkerForDepth(start + index, depth, delimiter)
 }
 
 class ImageWidget extends WidgetType {
@@ -1051,6 +1098,13 @@ export function buildLiveDecorations(
             addReplace(ref.from, ref.to, Decoration.replace({ widget: new BulletWidget() }))
             return false
           }
+          if (node.parent?.parent?.name === 'OrderedList') {
+            const text = orderedMarkerText(state, node)
+            if (text !== null) {
+              addReplace(ref.from, ref.to, Decoration.replace({ widget: new OrderedMarkWidget(text) }))
+            }
+            return false
+          }
           return false
         }
         if (name === 'EmphasisMark' || name === 'StrikethroughMark' || name === 'LinkMark' || name === 'LinkTitle') {
@@ -1252,6 +1306,10 @@ const liveTheme = EditorView.theme({
   '.cm-live-strong': { fontWeight: '650' },
   '.cm-live-strike': { textDecoration: 'line-through' },
   '.cm-live-bullet': {
+    color: 'var(--dsw-alias-label-secondary)',
+    fontWeight: '600',
+  },
+  '.cm-live-ordered-marker': {
     color: 'var(--dsw-alias-label-secondary)',
     fontWeight: '600',
   },
