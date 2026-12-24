@@ -6,7 +6,18 @@
  */
 import { EditorState } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
-import { markdownListIndent } from '../src/client/markdown-list.ts'
+import { markdownListEnter, markdownListIndent } from '../src/client/markdown-list.ts'
+
+function pressEnter(doc: string, cursor: number) {
+  const state = EditorState.create({ doc, selection: { anchor: cursor } })
+  const spec = markdownListEnter(state)
+  if (spec === null) return null
+  if (spec.changes === undefined) {
+    return { doc: state.doc.toString(), cursor, handled: true as const }
+  }
+  const next = state.update(spec).state
+  return { doc: next.doc.toString(), cursor: next.selection.main.head, handled: true as const }
+}
 
 function press(doc: string, cursor: number, direction: 1 | -1 = 1) {
   const state = EditorState.create({ doc, selection: { anchor: cursor } })
@@ -131,5 +142,58 @@ describe('markdown list indent', () => {
     const doc = '- a\n  - b\n    - c\n'
     const next = press(doc, at(doc, '    - c'), -1)
     expect(next?.doc).toBe('- a\n  - b\n  - c\n')
+  })
+
+  it('outdents roman, alphabetic, and plain indented lines on Shift-Tab', () => {
+    const romanDoc = '3. 故障处理慢：\n   i. 故障处理的工具没有集中到一起\n'
+    expect(press(romanDoc, at(romanDoc, '   i. '), -1)?.doc).toBe('3. 故障处理慢：\ni. 故障处理的工具没有集中到一起\n')
+
+    const alphaDoc = '2. 知识\n   a. 故障处理的知识没有沉淀下来\n'
+    expect(press(alphaDoc, at(alphaDoc, '   a. '), -1)?.doc).toBe('2. 知识\na. 故障处理的知识没有沉淀下来\n')
+
+    const plainDoc = '    indented text\n'
+    expect(press(plainDoc, at(plainDoc, '    indented'), -1)?.doc).toBe('  indented text\n')
+    expect(press('plain text\n', 0, -1)).toBeNull()
+  })
+})
+
+describe('markdown list enter', () => {
+  it('continues nested roman and alphabetic lists with matching indent and next marker', () => {
+    const romanDoc = '3. 故障处理慢：\n   i. 故障处理的工具没有集中到一起'
+    const nextRoman = pressEnter(romanDoc, romanDoc.length)
+    expect(nextRoman?.doc).toBe('3. 故障处理慢：\n   i. 故障处理的工具没有集中到一起\n   ii. ')
+
+    const alphaDoc = '2. 知识：\n   a. 故障处理的知识没有沉淀下来'
+    const nextAlpha = pressEnter(alphaDoc, alphaDoc.length)
+    expect(nextAlpha?.doc).toBe('2. 知识：\n   a. 故障处理的知识没有沉淀下来\n   b. ')
+  })
+
+  it('disambiguates i. as alphabetic when following h.', () => {
+    const doc = '1. root\n   h. item h\n   i. item i'
+    const next = pressEnter(doc, doc.length)
+    expect(next?.doc).toBe('1. root\n   h. item h\n   i. item i\n   j. ')
+  })
+
+  it('continues multi-level numeric, bullet, and task lists', () => {
+    const numeric = '1. a\n   1. b\n      1. c'
+    expect(pressEnter(numeric, numeric.length)?.doc).toBe('1. a\n   1. b\n      1. c\n      2. ')
+
+    const task = '1. a\n   - [x] done'
+    expect(pressEnter(task, task.length)?.doc).toBe('1. a\n   - [x] done\n   - [ ] ')
+  })
+
+  it('outdents an empty nested list item on Enter and exits at top level', () => {
+    const nestedEmpty = '1. a\n   2. '
+    const outdented = pressEnter(nestedEmpty, nestedEmpty.length)
+    expect(outdented?.doc).toBe('1. a\n2. ')
+
+    const exited = pressEnter(outdented!.doc, outdented!.cursor)
+    expect(exited?.doc).toBe('1. a\n')
+  })
+
+  it('does not intercept Enter in fenced code or plain paragraphs', () => {
+    expect(pressEnter('plain text', 10)).toBeNull()
+    const fenced = '```\n   i. code\n```'
+    expect(pressEnter(fenced, at(fenced, '   i. code'))).toBeNull()
   })
 })

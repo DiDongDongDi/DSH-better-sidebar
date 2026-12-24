@@ -35,7 +35,7 @@ import { api, htmlUrl, SidebarApiError } from './api.ts'
 import { hostHttpBase } from './desktop-env.ts'
 import { markdownPreviewSource } from './markdown-frontmatter.ts'
 import { markdownTaskMarkers } from './markdown-task.ts'
-import { indentMarkdownList, outdentMarkdownList } from './markdown-list.ts'
+import { continueMarkdownListOnEnter, indentMarkdownList, outdentMarkdownList } from './markdown-list.ts'
 import { toggleMarkdownBold } from './markdown-bold.ts'
 import {
   applyMarkdownFormat,
@@ -696,7 +696,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
           Prec.high(keymap.of([
             {
               key: 'Enter',
-              run: exitEmptyMarkdownBlockquote,
+              run: (view) => exitEmptyMarkdownBlockquote(view) || continueMarkdownListOnEnter(view),
             },
           ])),
           createMarkdownSelectionWrapExtension(),

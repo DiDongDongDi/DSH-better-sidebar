@@ -26,10 +26,14 @@ function lineAt(lines: readonly string[], index: number): string {
   return lines[index] ?? ''
 }
 
+type OrderedKind = 'numeric' | 'alpha-lower' | 'alpha-upper' | 'roman-lower' | 'roman-upper'
+
 interface ListLine {
   indent: string
   indentCols: number
   ordered: boolean
+  orderedKind: OrderedKind | null
+  rawMarker: string
   number: number
   delimiter: '.' | ')'
   bullet: string
@@ -86,17 +90,66 @@ function shiftLine(text: string, delta: number): string {
   return stripCols(ws, -delta) + text.slice(ws.length)
 }
 
+const ROMAN_RE = /^(?:m{0,3})(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$/
+const ROMAN_VALUES: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 }
+const ROMAN_PAIRS: ReadonlyArray<readonly [number, string]> = [
+  [1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'],
+  [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'],
+  [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i'],
+]
+
+function parseRoman(token: string): number | null {
+  const lower = token.toLowerCase()
+  if (lower.length === 0 || !ROMAN_RE.test(lower)) return null
+  let total = 0
+  for (let i = 0; i < lower.length; i++) {
+    const cur = ROMAN_VALUES[lower.charAt(i)] ?? 0
+    const next = ROMAN_VALUES[lower.charAt(i + 1)] ?? 0
+    total += cur < next ? -cur : cur
+  }
+  return total > 0 ? total : null
+}
+
+function formatRoman(n: number, upper: boolean): string {
+  let rem = Math.max(1, Math.min(3999, Math.floor(n)))
+  let out = ''
+  for (const [val, sym] of ROMAN_PAIRS) {
+    while (rem >= val) {
+      out += sym
+      rem -= val
+    }
+  }
+  return upper ? out.toUpperCase() : out
+}
+
+function formatOrderedNumber(kind: OrderedKind, n: number): string {
+  switch (kind) {
+    case 'numeric': return String(Math.max(0, Math.floor(n)))
+    case 'alpha-lower': return String.fromCharCode(96 + Math.max(1, Math.min(26, Math.floor(n))))
+    case 'alpha-upper': return String.fromCharCode(64 + Math.max(1, Math.min(26, Math.floor(n))))
+    case 'roman-lower': return formatRoman(n, false)
+    case 'roman-upper': return formatRoman(n, true)
+  }
+}
+
+function isAsciiLetter(c: string): boolean {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
 function parseListLine(text: string): ListLine | null {
   const indent = leadingWhitespace(text)
   let i = indent.length
   if (i >= text.length) return null
   let ordered = false
+  let orderedKind: OrderedKind | null = null
+  let rawMarker = ''
   let number = 0
   let delimiter: '.' | ')' = '.'
   let bullet = ''
   const marker = ch(text, i)
   if (marker === '-' || marker === '+' || marker === '*') {
     bullet = marker
+    rawMarker = marker
     i += 1
   } else if (marker >= '0' && marker <= '9') {
     const start = i
@@ -107,7 +160,40 @@ function parseListLine(text: string): ListLine | null {
     const delim = ch(text, i)
     if (i >= text.length || (delim !== '.' && delim !== ')')) return null
     ordered = true
-    number = Number(text.slice(start, i))
+    orderedKind = 'numeric'
+    rawMarker = text.slice(start, i)
+    number = Number(rawMarker)
+    delimiter = delim
+    i += 1
+  } else if (isAsciiLetter(marker)) {
+    const start = i
+    while (i < text.length && isAsciiLetter(ch(text, i))) {
+      if (i - start >= 12) return null
+      i += 1
+    }
+    const delim = ch(text, i)
+    if (i >= text.length || (delim !== '.' && delim !== ')')) return null
+    const token = text.slice(start, i)
+    const isLower = token === token.toLowerCase()
+    const isUpper = token === token.toUpperCase()
+    if (!isLower && !isUpper) return null
+    if (token.length === 1) {
+      const lower = token.toLowerCase()
+      if (lower === 'i') {
+        orderedKind = isUpper ? 'roman-upper' : 'roman-lower'
+        number = 1
+      } else {
+        orderedKind = isUpper ? 'alpha-upper' : 'alpha-lower'
+        number = lower.charCodeAt(0) - 96
+      }
+    } else {
+      const roman = parseRoman(token)
+      if (roman === null) return null
+      orderedKind = isUpper ? 'roman-upper' : 'roman-lower'
+      number = roman
+    }
+    ordered = true
+    rawMarker = token
     delimiter = delim
     i += 1
   } else {
@@ -120,6 +206,8 @@ function parseListLine(text: string): ListLine | null {
     indent,
     indentCols: colWidth(indent),
     ordered,
+    orderedKind,
+    rawMarker,
     number,
     delimiter,
     bullet,
@@ -127,9 +215,27 @@ function parseListLine(text: string): ListLine | null {
   }
 }
 
+/** Resolve ambiguity for single-letter tokens like `i.` / `v.` / `x.` using the previous sibling. */
+function resolveOrderedKind(item: ListLine, prev: ListLine | null): { kind: OrderedKind; number: number } | null {
+  if (!item.ordered || item.orderedKind === null) return null
+  if (item.rawMarker.length === 1 && prev?.ordered && prev.delimiter === item.delimiter) {
+    const isUpper = item.rawMarker === item.rawMarker.toUpperCase()
+    const expectedAlpha: OrderedKind = isUpper ? 'alpha-upper' : 'alpha-lower'
+    const expectedRoman: OrderedKind = isUpper ? 'roman-upper' : 'roman-lower'
+    if (prev.orderedKind === expectedAlpha) {
+      return { kind: expectedAlpha, number: item.rawMarker.toLowerCase().charCodeAt(0) - 96 }
+    }
+    if (prev.orderedKind === expectedRoman) {
+      const roman = parseRoman(item.rawMarker)
+      if (roman !== null) return { kind: expectedRoman, number: roman }
+    }
+  }
+  return { kind: item.orderedKind, number: item.number }
+}
+
 /** Columns to add so this item's children clear its content column. */
 function levelWidth(item: ListLine): number {
-  if (item.ordered) return String(item.number).length + item.delimiter.length + 1
+  if (item.ordered) return item.rawMarker.length + item.delimiter.length + 1
   return 2
 }
 
@@ -250,11 +356,14 @@ function siblingRun(lines: readonly string[], index: number): number[] {
   return [start, ...followingSiblingIndexes(lines, start, item.indentCols)]
 }
 
-function rewriteNumber(lines: string[], index: number, number: number): void {
+function rewriteNumber(lines: string[], index: number, number: number, kindOverride?: OrderedKind): void {
   const item = parseListLine(lineAt(lines, index))
-  if (!item?.ordered || item.number === number) return
-  const grow = String(number).length - String(item.number).length
-  lines[index] = item.indent + String(number) + item.delimiter + item.after
+  if (!item?.ordered || item.orderedKind === null) return
+  const kind = kindOverride ?? item.orderedKind
+  const formatted = formatOrderedNumber(kind, number)
+  if (formatted === item.rawMarker) return
+  const grow = formatted.length - item.rawMarker.length
+  lines[index] = item.indent + formatted + item.delimiter + item.after
   if (grow > 0) {
     const end = blockEnd(lines, index)
     for (let i = index + 1; i < end; i++) lines[i] = shiftLine(lineAt(lines, i), grow)
@@ -264,20 +373,21 @@ function rewriteNumber(lines: string[], index: number, number: number): void {
 function orderedSegments(lines: readonly string[], run: readonly number[], moved: Set<number>): RunItem[][] {
   const segments: RunItem[][] = []
   let cur: RunItem[] = []
-  let delim = ''
+  let sig = ''
   const flush = (): void => {
     if (cur.length > 0) segments.push(cur)
     cur = []
   }
   for (const line of run) {
     const item = parseListLine(lineAt(lines, line))
-    if (!item?.ordered) {
+    if (!item?.ordered || item.orderedKind === null) {
       flush()
-      delim = ''
+      sig = ''
       continue
     }
-    if (cur.length > 0 && item.delimiter !== delim) flush()
-    delim = item.delimiter
+    const nextSig = `${item.orderedKind}:${item.delimiter}`
+    if (cur.length > 0 && nextSig !== sig) flush()
+    sig = nextSig
     cur.push({ line, number: item.number, moved: moved.has(line) })
   }
   flush()
@@ -327,22 +437,23 @@ function normalizeDestination(
   let prevNew: number | null = null
   let prevStayedOrig: number | null = null
   let seenMoved = false
-  let delim = ''
+  let sig = ''
   for (const i of run) {
     const item = parseListLine(lineAt(lines, i))
-    if (!item?.ordered) {
+    if (!item?.ordered || item.orderedKind === null) {
       prevNew = null
       prevStayedOrig = null
       seenMoved = false
-      delim = ''
+      sig = ''
       continue
     }
-    if (delim !== '' && item.delimiter !== delim) {
+    const nextSig = `${item.orderedKind}:${item.delimiter}`
+    if (sig !== '' && nextSig !== sig) {
       prevNew = null
       prevStayedOrig = null
       seenMoved = false
     }
-    delim = item.delimiter
+    sig = nextSig
     if (moved.has(i)) {
       seenMoved = true
       prevNew = item.number
@@ -444,7 +555,38 @@ export function markdownListIndent(state: EditorState, direction: 1 | -1): Trans
   if (state.readOnly) return null
   const lines = Array.from({ length: state.doc.lines }, (_, i) => state.doc.line(i + 1).text)
   const blocks = blocksFor(lines, state, direction)
-  if (blocks.length === 0) return null
+  if (blocks.length === 0) {
+    if (direction !== -1) return null
+    const fences = fenceMask(lines)
+    const fmEnd = frontmatterEnd(lines)
+    const selected = selectedLineIndexes(state)
+    const next = lines.slice()
+    let changed = false
+    for (const index of selected) {
+      if (fences[index] || inFrontmatter(index, fmEnd)) continue
+      const text = lineAt(lines, index)
+      const cols = leadingCols(text)
+      if (cols === 0) continue
+      next[index] = shiftLine(text, -Math.min(cols, TAB_COLS))
+      if (next[index] !== text) changed = true
+    }
+    if (!changed) return null
+    const changes: ChangeSpec[] = []
+    for (let i = 0; i < lines.length; i++) {
+      if (lineAt(lines, i) === lineAt(next, i)) continue
+      const line = state.doc.line(i + 1)
+      changes.push({ from: line.from, to: line.to, insert: lineAt(next, i) })
+    }
+    const ranges = state.selection.ranges.map(range => EditorSelection.range(
+      mapPos(state, lines, next, range.anchor),
+      mapPos(state, lines, next, range.head),
+    ))
+    return {
+      changes,
+      selection: EditorSelection.create(ranges, state.selection.mainIndex),
+      userEvent: 'input.indent',
+    }
+  }
   if (blocks.every(block => block.delta === 0)) return { userEvent: 'input.indent' }
 
   const next = lines.slice()
@@ -480,7 +622,9 @@ export function markdownListIndent(state: EditorState, direction: 1 | -1): Trans
     const item = parseListLine(lineAt(next, index))
     if (!item?.ordered) continue
     const prev = previousSibling(next, index, item.indentCols)
-    const want = prev?.ordered && prev.delimiter === item.delimiter ? prev.number + 1 : 1
+    const want = prev?.ordered && prev.delimiter === item.delimiter && prev.orderedKind === item.orderedKind
+      ? prev.number + 1
+      : 1
     if (want !== item.number) rewriteNumber(next, index, want)
   }
 
@@ -514,6 +658,75 @@ export function markdownListIndent(state: EditorState, direction: 1 | -1): Trans
   }
 }
 
+const TASK_PREFIX_RE = /^[ \t]+\[[ xX]\](?:[ \t]+|$)/
+
+/**
+ * Enter on a markdown list item (at any nesting level, including numeric,
+ * alphabetic `a.` and Roman `i.` ordered lists, bullets, and task items).
+ * - Non-empty item: inserts a new line with the same indent and next marker.
+ * - Empty nested item: outdents one level.
+ * - Empty top-level item: clears the marker to exit the list.
+ * Returns `null` when the cursor is not on a list item.
+ */
+export function markdownListEnter(state: EditorState): TransactionSpec | null {
+  if (state.readOnly || state.selection.ranges.length !== 1) return null
+  const range = state.selection.main
+  const line = state.doc.lineAt(range.from)
+  if (range.to > line.to) return null
+
+  const lines = Array.from({ length: state.doc.lines }, (_, i) => state.doc.line(i + 1).text)
+  const index = line.number - 1
+  const fences = fenceMask(lines)
+  const fmEnd = frontmatterEnd(lines)
+  if (!isListTarget(lines, index, fences, fmEnd)) return null
+
+  const item = parseListLine(line.text)
+  if (!item) return null
+
+  const markerLen = item.ordered ? item.rawMarker.length + item.delimiter.length : item.bullet.length
+  const markerEndCol = item.indent.length + markerLen
+  const cursorCol = range.from - line.from
+  if (cursorCol < markerEndCol) return null
+
+  const isTask = !item.ordered && TASK_PREFIX_RE.test(item.after)
+  const body = isTask
+    ? item.after.replace(TASK_PREFIX_RE, '')
+    : item.after.replace(/^[ \t]+/, '')
+
+  if (body.trim() === '' && range.empty) {
+    if (item.indentCols > 0) {
+      return markdownListIndent(state, -1)
+    }
+    return {
+      changes: { from: line.from, to: line.to, insert: '' },
+      selection: EditorSelection.cursor(line.from),
+      userEvent: 'delete.backward',
+    }
+  }
+
+  let nextPrefix: string
+  if (item.ordered) {
+    const prev = previousSibling(lines, index, item.indentCols)
+    const resolved = resolveOrderedKind(item, prev)
+    if (!resolved) return null
+    const nextNumber = resolved.kind === 'alpha-lower' || resolved.kind === 'alpha-upper'
+      ? Math.min(26, resolved.number + 1)
+      : resolved.number + 1
+    nextPrefix = `${item.indent}${formatOrderedNumber(resolved.kind, nextNumber)}${item.delimiter} `
+  } else if (isTask) {
+    nextPrefix = `${item.indent}${item.bullet} [ ] `
+  } else {
+    nextPrefix = `${item.indent}${item.bullet} `
+  }
+
+  const insert = `\n${nextPrefix}`
+  return {
+    changes: { from: range.from, to: range.to, insert },
+    selection: EditorSelection.cursor(range.from + insert.length),
+    userEvent: 'input',
+  }
+}
+
 function runListIndent(view: EditorView, direction: 1 | -1): boolean {
   const spec = markdownListIndent(view.state, direction)
   if (spec === null) return false
@@ -526,7 +739,16 @@ export function indentMarkdownList(view: EditorView): boolean {
   return runListIndent(view, 1)
 }
 
-/** Shift-Tab on a markdown list item. Returns false when the cursor is not on one. */
+/** Shift-Tab on a markdown list item or indented line. Returns false otherwise. */
 export function outdentMarkdownList(view: EditorView): boolean {
   return runListIndent(view, -1)
+}
+
+/** Enter on a markdown list item. Returns false when the cursor is not on one. */
+export function continueMarkdownListOnEnter(view: EditorView): boolean {
+  if (view.composing) return false
+  const spec = markdownListEnter(view.state)
+  if (spec === null) return false
+  if (spec.changes !== undefined) view.dispatch(spec)
+  return true
 }
