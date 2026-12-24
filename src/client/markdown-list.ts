@@ -651,10 +651,12 @@ export function markdownListIndent(state: EditorState, direction: 1 | -1): Trans
     const item = parseListLine(lineAt(next, index))
     if (!item?.ordered) continue
     const prev = previousSibling(next, index, item.indentCols)
-    const want = prev?.ordered && prev.delimiter === item.delimiter && prev.orderedKind === item.orderedKind
+    const want = prev?.ordered && prev.delimiter === item.delimiter
       ? prev.number + 1
       : 1
-    if (want !== item.number) rewriteNumber(next, index, want)
+    if (want !== item.number || item.orderedKind !== 'numeric') {
+      rewriteNumber(next, index, want, 'numeric')
+    }
   }
 
   const seenDest = new Set<number>()

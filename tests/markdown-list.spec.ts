@@ -146,12 +146,13 @@ describe('markdown list indent', () => {
     expect(next?.doc).toBe('- a\n  - b\n  - c\n')
   })
 
-  it('outdents roman, alphabetic, and plain indented lines on Shift-Tab', () => {
+  it('normalizes roman and alphabetic items to standard numeric markers on Tab / Shift-Tab, and outdents plain indented lines', () => {
     const romanDoc = '3. 故障处理慢：\n   i. 故障处理的工具没有集中到一起\n'
-    expect(press(romanDoc, at(romanDoc, '   i. '), -1)?.doc).toBe('3. 故障处理慢：\ni. 故障处理的工具没有集中到一起\n')
+    expect(press(romanDoc, at(romanDoc, '   i. '), -1)?.doc).toBe('3. 故障处理慢：\n4. 故障处理的工具没有集中到一起\n')
 
     const alphaDoc = '2. 知识\n   a. 故障处理的知识没有沉淀下来\n'
-    expect(press(alphaDoc, at(alphaDoc, '   a. '), -1)?.doc).toBe('2. 知识\na. 故障处理的知识没有沉淀下来\n')
+    expect(press(alphaDoc, at(alphaDoc, '   a. '), -1)?.doc).toBe('2. 知识\n3. 故障处理的知识没有沉淀下来\n')
+    expect(press(alphaDoc, at(alphaDoc, '   a. '), 1)?.doc).toBe('2. 知识\n      1. 故障处理的知识没有沉淀下来\n')
 
     const plainDoc = '    indented text\n'
     expect(press(plainDoc, at(plainDoc, '    indented'), -1)?.doc).toBe('  indented text\n')
