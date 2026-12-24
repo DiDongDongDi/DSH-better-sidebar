@@ -141,4 +141,25 @@ describe('rewriteObsidianImageEmbeds', () => {
       '![[../escape.html]]',
     )
   })
+
+  it('rewrites Obsidian Excalidraw embeds into markdown images', () => {
+    expect(
+      rewriteObsidianImageEmbeds('![[Drawing 2026-08-11 19.34.55.excalidraw|1425]]', 'images', CWD),
+    ).toBe(
+      '![Drawing 2026-08-11 19.34.55.excalidraw](</repo/notes/images/Drawing 2026-08-11 19.34.55.excalidraw>)',
+    )
+    expect(
+      rewriteObsidianImageEmbeds('![[arch.excalidraw|系统架构]]', 'images', CWD),
+    ).toBe(
+      '![系统架构](</repo/notes/images/arch.excalidraw>)',
+    )
+    expect(
+      rewriteObsidianImageEmbeds('![[arch.excalidraw.md|800]]', 'images', CWD),
+    ).toBe(
+      '![arch.excalidraw.md](</repo/notes/images/arch.excalidraw.md>)',
+    )
+    expect(
+      rewriteObsidianImageEmbeds('![[../escape.excalidraw]]', 'images', CWD),
+    ).toBe('![[../escape.excalidraw]]')
+  })
 })

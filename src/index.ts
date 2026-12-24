@@ -26,6 +26,7 @@ import {
   type SidebarConfig,
   type SidebarPrefs,
 } from './config.ts'
+import { resolveExcalidrawMediaPath } from './excalidraw-media.ts'
 import { createProbeGate, listDirectory, messageOf, parentOf, requireAbsolute, rootLabel, type SidebarFsEntry } from './fs-tree.ts'
 import { resolveSessionPath } from './session-path.ts'
 import { createWorkspaceFile, mkdirWorkspaceEntry, renameWorkspaceEntry, removeWorkspaceEntry, writeWorkspaceText, writeWorkspaceUpload } from './fs-operations.ts'
@@ -1816,7 +1817,13 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
         // session cwd, absolute stays, `~` expands against the home (#713),
         // remote-mirror namespaces project. Pre-joining here would paste a
         // `~` target after the cwd and hide it from the resolver.
-        const path = resolveTarget(cwd, raw)
+        const isDownload = url.searchParams.get('download') === '1'
+        const rawRange = req.headers.range
+        let path = resolveTarget(cwd, raw)
+        if (!isDownload && rawRange === undefined) {
+          const exported = await resolveExcalidrawMediaPath(cwd, path)
+          if (exported !== null) path = exported
+        }
         const info = await statFileForRoute(path)
         if (!info.isFile()) {
           throw new SidebarError('fs-error', 'not a file', 400)
@@ -1844,7 +1851,7 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
             ? "sandbox; object-src 'none'"
             : "sandbox allow-scripts allow-popups allow-downloads allow-modals; object-src 'none'"
         }
-        if (url.searchParams.get('download') === '1') {
+        if (isDownload) {
           headers['content-disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(basename(path))}`
         }
         // A byte window is honoured for ANY file — the media route is the one
@@ -1852,7 +1859,6 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
         // resume through it too). Unsatisfiable means the header named a window
         // past EOF: 416 with `bytes */size` is the RFC 7233 answer, and the
         // response carries no body.
-        const rawRange = req.headers.range
         const range = byteRangeOf(typeof rawRange === 'string' ? rawRange : undefined, info.size)
         if (range === 'unsatisfiable') {
           res.writeHead(416, { ...headers, 'content-range': `bytes */${info.size}` })
