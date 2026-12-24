@@ -1380,7 +1380,9 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   // ones whose checked-state lines up with the editor document, and stamp
   // the source index the click handler reads. A mismatch (a rewrite that
   // added or removed a task) leaves them disabled, so a click cannot write
-  // a different line. While a save is in flight they go back to disabled.
+  // a different line. In-flight saves are already guarded by `savingRef` in
+  // `togglePreviewTask`, so we avoid flipping `disabled` on every save (which
+  // visually flashed every checkbox gray and back on each click).
   useLayoutEffect(() => {
     if (!markdown || mode !== 'preview') return
     const root = mdRef.current
@@ -1388,8 +1390,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     if (root === null || view === null) return
     const boxes = [...root.querySelectorAll<HTMLInputElement>('li.task-list-item input[type="checkbox"]')]
     const markers = markdownTaskMarkers(view.state.doc.toString())
-    const aligned = saveState !== 'saving'
-      && boxes.length === markers.length
+    const aligned = boxes.length === markers.length
       && boxes.every((box, i) => box.checked === markers[i]?.checked)
     for (const [index, box] of boxes.entries()) {
       if (aligned) {
@@ -1400,7 +1401,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
         delete box.dataset.dshTaskIndex
       }
     }
-  }, [markdown, mode, previewText, saveState, taskBind])
+  }, [markdown, mode, previewText, taskBind])
 
   // Cmd+Opt+U / Ctrl+Alt+U. Capture + event.code, so macOS Option (which turns
   // event.key into "Dead") cannot fall through to Chrome's view-source.
@@ -1507,13 +1508,21 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     })
     view.focus()
   }, [])
-  const codeLabels = {
+  const codeLabels = useMemo(() => ({
     copyLabel: t('copy'),
     copiedLabel: t('copied'),
     codeLabel: t('codeBlockTitle'),
     wrapLabel: t('codeBlockWrap'),
     unwrapLabel: t('codeBlockUnwrap'),
-  }
+  }), [t])
+
+  const previewBody = useMemo(() => (
+    htmlInfo !== null
+      ? <MarkdownDocument info={htmlInfo} media={htmlMedia} codeLabels={codeLabels} />
+      : hasMermaid
+        ? <LazyMermaidMarkdown text={previewText} codeLabels={codeLabels} pathImages={htmlMedia.pathImages} />
+        : <MarkdownText {...markdownTextProps(previewText, codeLabels, htmlMedia.pathImages)} />
+  ), [htmlInfo, htmlMedia, codeLabels, hasMermaid, previewText])
 
   /**
    * Selection popup for the markdown preview: right-clicking a non-empty
@@ -1808,11 +1817,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
               clickable at all (without it the renderer degrades them to plain
               text) and routes them through this surface's own open path. */}
           <MarkdownDelegateProvider openFile={openSurfaceFile}>
-            {htmlInfo !== null
-              ? <MarkdownDocument info={htmlInfo} media={htmlMedia} codeLabels={codeLabels} />
-              : hasMermaid
-                ? <LazyMermaidMarkdown text={previewText} codeLabels={codeLabels} pathImages={htmlMedia.pathImages} />
-                : <MarkdownText {...markdownTextProps(previewText, codeLabels, htmlMedia.pathImages)} />}
+            {previewBody}
           </MarkdownDelegateProvider>
         </div>
       )}
