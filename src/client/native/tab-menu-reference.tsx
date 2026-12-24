@@ -9,15 +9,15 @@
  */
 import type { ReactNode } from 'react'
 import { MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { Context } from '../../context-types.ts'
-import { addressBaseOf, resolveAddressPath } from '../address-base.ts'
-import { appendToDraft, directoryMention, insertFileReference } from '../conversation-draft.ts'
+import type { Context } from '../../shared/context-types.ts'
+import { addressBaseOf, resolveAddressPath } from '../shell/address-base.ts'
+import { appendToDraft, directoryMention, insertDraftReference as insertFileReference } from '../sidechat/conversation-draft.ts'
 import { isFavoriteFile, toggleFavoriteFile } from '../favorite-files.ts'
-import { t } from '../locales.ts'
-import { isAbsolutePath } from '../paths.ts'
-import { splitTrailingLineSpec } from '../path-line.ts'
-import { referenceInChat } from '../reference-in-chat.ts'
-import { parseFileAddress } from '../resource-address.ts'
+import { t } from '../locales/index.ts'
+import { isAbsolutePath } from '../explorer/paths.ts'
+import { splitTrailingLineSpec } from '../explorer/path-line.ts'
+import { referenceInChat } from '../sidechat/reference-in-chat.ts'
+import { parseFileAddress } from '../shell/resource-address.ts'
 import type { NativeTabRecords } from './tab-adapter.tsx'
 
 /** The file a tab menu can mention, and whether the path is already absolute. */
@@ -83,7 +83,7 @@ export function referenceOpenedTab(
       if (text !== undefined) appendToDraft(ctx, sessionId, `${text} `)
       return
     }
-    insertFileReference(ctx, sessionId, mention.path)
+    insertFileReference(ctx, sessionId, { label: mention.path, ref: mention.path, text: mention.path })
   } catch (error) {
     console.warn('[dsh-better-sidebar] tab reference insert failed:', error)
   }

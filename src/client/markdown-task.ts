@@ -28,7 +28,7 @@ import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { mathFromMarkdown } from 'mdast-util-math'
 import { gfm } from 'micromark-extension-gfm'
 import { math } from 'micromark-extension-math'
-import { markdownPreviewSource } from './markdown-frontmatter.ts'
+import { markdownPreviewSource } from './editor/markdown-frontmatter.ts'
 
 /** One checkbox's source span: the single character inside the brackets. */
 export interface MarkdownTaskMarker {

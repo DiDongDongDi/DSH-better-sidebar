@@ -1,3 +1,10 @@
+import type { SettingsSectionIconOwnerProps } from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { Root } from 'react-dom/client'
+import type { Context } from '../shared/context-types.ts'
+import type { ClueActionDraftStatus, ClueActionRefreshResult } from './clues/action-refresh.ts'
+import type { ClueClientResourceInput } from './clues/api.ts'
+import type { FrameLoop } from './shell/frame-loop.ts'
+import type { BootDecision } from './shell/prefs.ts'
 /**
  * Client half of dsh-better-sidebar: resolves the user's "Side card"
  * preferences through the plugin's own fenced settings route, mounts the
@@ -9,86 +16,93 @@
  * mermaid libraries arrive as lazy chunks).
  */
 import { createElement, Fragment } from 'react'
-import { createRoot, type Root } from 'react-dom/client'
-import type { Context } from '../context-types.ts'
-import { createSidebarStore } from './state.ts'
-import { createBetterSidebarService, matchUrlTarget } from './service.ts'
-import { disposeSidechatSurfaces } from './sidechat-surface.ts'
-import { revalidateChunksOnReactivate, setChunkModuleSystem } from './chunk-loader.ts'
-import { registerBuiltins } from './builtins/index.ts'
-import { Sidebar } from './Sidebar.tsx'
-import { WindowHost, registerWindowSidebarSurface } from './windows/index.ts'
-import { RenderBoundary } from './RenderBoundary.tsx'
-import { createNativeTabRecords } from './native/tab-adapter.tsx'
-import { registerNativeSurface } from './native/index.ts'
-import { createNativeGuideCatalog } from './native/guide-catalog.ts'
-import { registerBottomToggle } from './sidebar/bottom-toggle.tsx'
-import { ContextDiagnosticsHost, createContextDiagnosticsHost, registerContextDiagnosticsUI } from './context-diagnostics-ui.tsx'
-import { createNativeSurface } from './native/surface.ts'
-import { isTargetAvailable, openInterceptedLink, registerLinkInterception, shouldTakeOverLink } from './link-intercept.ts'
-import { registerImagePreview } from './image-preview.ts'
-import { registerHostImageZoom } from './image-viewer-zoom.ts'
-import { quoteImageMarkdown, registerImageMarkdownMenu, type ImageContextMenus } from './image-markdown-menu.ts'
+import { createRoot } from 'react-dom/client'
 import { DRAWIO_OPEN_FILE_EVENT, drawioEditTarget, resolveDrawioOpen } from './drawio-edit.ts'
 import { excalidrawEditTarget, resolveExcalidrawSource } from './excalidraw-edit.ts'
-import { addressBaseOf } from './address-base.ts'
-import { fileAddressFor } from './resource-address.ts'
-import { claimingNativeKind, openSidebarFile } from './sidebar-file.ts'
-import { registerImeGuard } from './ime-guard.ts'
-import { registerQuoteSource } from './selection-quote.ts'
-import { IconSideCardNav } from './icons.tsx'
-import { registerChatMarkdownMentions } from './chat-mentions.ts'
-import type { SettingsSectionIconOwnerProps } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { awaitBootDecision, type BootDecision } from './prefs.ts'
-import { SideCardSection } from './SideCardSection.tsx'
-import { api, call } from './api.ts'
-import { insertReferenceOrText } from './conversation-draft.ts'
-import { openSelectionSidechat } from './selection-sidechat.tsx'
-import { registerOfficialSidechatCover, sidechatUsesOfficialEngine, startSideConversation } from './sidechat-official.tsx'
-import { registerOfficialTimelineCover } from './timeline/official-cover.tsx'
-import { selectionSettingsOf } from '../selection-settings.ts'
+import { quoteImageMarkdown, registerImageMarkdownMenu, type ImageContextMenus } from './image-markdown-menu.ts'
+import { registerImagePreview } from './image-preview.ts'
+import { registerHostImageZoom } from './image-viewer-zoom.ts'
+import { addressBaseOf } from './shell/address-base.ts'
+import { fileAddressFor } from './shell/resource-address.ts'
+import { claimingNativeKind, openSidebarFile } from './explorer/sidebar-file.ts'
 import { serializeClueToken } from '../clues/context/tokens.ts'
+import { selectionSettingsOf } from '../shared/selection-settings.ts'
+import { registerBuiltins } from './builtins/index.ts'
+import { createClueActionRefreshWatcher } from './clues/action-refresh.ts'
+import { invalidateClueAgentSave } from './clues/api.ts'
+import { insertClueReferenceSpan, insertClueSelectionReference, setClueNoticeSink } from './clues/insert.ts'
+import { clueMentionsCopy, feishuClientLabels } from './clues/locale-copy.ts'
+import { installClueInputTriggers } from './clues/mentions.ts'
+import { notifyClue } from './clues/notify.ts'
+import { openClueReference } from './clues/open-reference.ts'
 import { setClueSelectionActionContext, setClueSelectionActionStarter, setSelectionMenuSettings } from './clues/selection-actions.tsx'
-import { createClueActionRefreshWatcher, type ClueActionDraftStatus, type ClueActionRefreshResult } from './clues/action-refresh.ts'
-import { invalidateClueAgentSave, type ClueClientResourceInput } from './clues/api.ts'
-import { LOCALE_NS, attachLocale, attachLocaleDicts, t, zh, en } from './locales.ts'
-import { loadChunk } from './chunk-loader.ts'
+import { registerFeishuSourceClient } from './clues/sources/feishu/index.tsx'
+import { appDateTime } from './clues/sources/feishu/time.ts'
+import { registerGithubSourceClient } from './clues/sources/github/index.tsx'
+import { resolveWorkspaceIdForSession } from './clues/workspace-id.ts'
+import { attachLocale, attachLocaleDicts, en, LOCALE_NS, t, zh } from './locales/index.ts'
+import { createNativeGuideCatalog } from './native/guide-catalog.ts'
+import { createHostTabCatalog } from './native/host-tabs.ts'
+import { registerNativeSurface } from './native/index.ts'
+import { createNativeSurface } from './native/surface.ts'
+import { createNativeTabRecords } from './native/tab-adapter.tsx'
+import { createBetterSidebarService, matchUrlTarget } from './service.ts'
+import { api, call } from './shell/api.ts'
+import { registerBottomToggle } from './shell/bottom-toggle.tsx'
+import { loadChunk, revalidateChunksOnReactivate, setChunkModuleSystem } from './shell/chunk-loader.ts'
+import { registerCloseWindow } from './shell/close-window.tsx'
+import { ContextDiagnosticsHost, createContextDiagnosticsHost, registerContextDiagnosticsUI } from './shell/context-diagnostics.tsx'
+import { createFrameLoop } from './shell/frame-loop.ts'
+import { IconSideCardNav } from './shell/icons.tsx'
+import { registerImeGuard } from './shell/ime-guard.ts'
+import { isTargetAvailable, openInterceptedLink, registerLinkInterception, shouldTakeOverLink } from './shell/link-intercept.ts'
+import { awaitBootDecision } from './shell/prefs.ts'
+import { RenderBoundary } from './shell/render-boundary.tsx'
+import css from './shell/shell.module.css'
+import { SideCardSection } from './shell/side-card-section.tsx'
+import { Sidebar } from './shell/sidebar.tsx'
+import { createSidebarStore } from './shell/state.ts'
+import { mountStyles } from './shell/styles.ts'
+import { registerChatMarkdownMentions } from './sidechat/chat-mentions.ts'
+import { insertReferenceOrText } from './sidechat/conversation-draft.ts'
+import { registerQuoteSource } from './sidechat/selection-quote.ts'
+import { registerSidechatComposerMenu } from './sidechat/sidechat-header.tsx'
+import { officialSidechatFailureKey, registerOfficialSidechatCover, startSideConversation } from './sidechat/sidechat-official.tsx'
+import { registerOfficialTimelineCover } from './timeline/official-cover.tsx'
+import { registerWindowSidebarSurface, WindowHost } from './windows/index.ts'
+import './shell/layout.css'
 
 /** Official host languages whose dictionaries ride the lazy `locale` chunk. */
 const LAZY_LOCALES = new Set(['ja', 'de', 'es', 'fr', 'pt', 'ru'])
-import { registerGithubSourceClient } from './clues/sources/github/index.tsx'
-import { registerFeishuSourceClient } from './clues/sources/feishu/index.tsx'
-import { appDateTime } from './clues/sources/feishu/time.ts'
-import { installClueInputTriggers } from './clues/mentions.ts'
-import { insertClueReferenceSpan, insertClueSelectionReference, setClueNoticeSink } from './clues/insert.ts'
-import { clueMentionsCopy, feishuClientLabels } from './clues/locale-copy.ts'
-import { notifyClue } from './clues/notify.ts'
-import { resolveWorkspaceIdForSession } from './clues/workspace-id.ts'
-import { openClueReference } from './clues/open-reference.ts'
-import css from './sidebar.module.css'
-import './layout.css'
 
-/** Services required before mounting (provided by the client runtime; the
+/**
+ * Services required before mounting (provided by the client runtime; the
  *  locale service backs the sidebar's copy — see locales.ts). `modules`
  *  (rc.8+) is the client module system the chunk loader resolves its
  *  externals through; `connection` (0.1.2-alpha.2+) is the Remote transport's
  *  recovery lifecycle the side chat's disconnect banner reads — Cordis guards
  *  service access without inject.
  *
- *  `remote` / `remote.session` (0.1.7) are the Host Remote namespace the
- *  "open in app" adapter calls (`canOpenWorkspacePath` /
- *  `workspacePathApplications` / `openWorkspacePath`). BOTH entries are
- *  required: Cordis validates the nested property access
- *  (`ctx.get('remote').session`) against the inject list, and a missing
- *  entry throws `cannot get property "remote.session" without inject` —
- *  which, thrown from a render path, blanks the whole sidebar panel. */
-export const inject = ['slots', 'sessions', 'locale', 'modules', 'connection', 'remote', 'remote.session']
+ *  `remote` (0.1.7) is the Host Remote transport the "open in app" adapter
+ *  reaches through; the adapter resolves the `remote.desktopFiles` namespace
+ *  service by its full name with an unchecked read, so this entry alone is
+ *  declared. Requiring the nested namespace here would gate the whole panel on
+ *  one optional capability existing.
+ */
+export const inject = [
+  'slots',
+  'sessions',
+  'locale',
+  'modules',
+  'connection',
+  'remote',
+]
 
 /**
  * Error boundary over the sidebar tree (root scope): a render error in the
  * sidebar SHELL itself must never blank the page silently — the shared
  * RenderBoundary shows a dismissible error strip and logs the stack. The
- * per-tab scope (Sidebar.tsx) catches viewer/editor crashes first; this root
+ * per-tab scope (sidebar.tsx) catches viewer/editor crashes first; this root
  * boundary stays as the last resort for Workbench/shell errors.
  */
 /**
@@ -96,6 +110,7 @@ export const inject = ['slots', 'sessions', 'locale', 'modules', 'connection', '
  * @param ctx - the client cordis context (slots, sessions).
  */
 export function apply(ctx: Context): void {
+  ctx.effect(mountStyles, 'dsh-better-sidebar: styles')
   // The sidebar follows the DSH i18n system: attach the locale service so
   // the module-level t()/isZh() resolve the Host-backed language preference
   // (and switch live — the Sidebar root subscribes to it), and register the
@@ -117,13 +132,16 @@ export function apply(ctx: Context): void {
     let disposed = false
     let offDicts: (() => void) | undefined
     const sync = (): void => {
-      if (offDicts !== undefined || disposed) return
+      if (offDicts !== undefined || disposed)
+        return
       const active = ctx.locale.getSnapshot().active.toLowerCase().split('-')[0]!
-      if (!LAZY_LOCALES.has(active)) return
+      if (!LAZY_LOCALES.has(active))
+        return
       offDicts = () => {}
       void loadChunk('locale')
-        .then(mod => {
-          if (disposed) return
+        .then((mod) => {
+          if (disposed)
+            return
           // Attach before registering: register() notifies subscribers, and the
           // sidebar's revision snapshot must already see the new dictionaries.
           const dicts = mod.localeDicts as Record<string, Record<string, string>>
@@ -159,9 +177,12 @@ export function apply(ctx: Context): void {
         + 'color:var(--dsw-alias-state-error-primary,#f2a1a1);'
         + 'background:var(--dsw-alias-bg-layer-3,var(--dsw-alias-bg-base,#1b1b22));'
         + 'border:1px solid var(--dsw-alias-state-error-primary,#f2a1a1);border-radius:8px;white-space:pre-wrap'
-      bar.textContent = `[dsh-better-sidebar] ${phase} error: ${error instanceof Error ? error.message : String(error)}`
+      bar.textContent = `[dsh-better-sidebar] ${phase} error: ${error instanceof Error
+        ? error.message
+        : String(error)}`
       document.body.appendChild(bar)
-    } catch {
+    }
+    catch {
       // Nothing left to report with.
     }
   }
@@ -176,7 +197,7 @@ export function apply(ctx: Context): void {
   // are ready by the time the sidebar renders.
   const service = createBetterSidebarService(sidebarStore)
   ctx.provide('betterSidebar', service)
-  ctx.effect(() => () => { disposeSidechatSurfaces(service) }, 'dsh-better-sidebar: sidechat surface adapters')
+  ctx.effect(() => service.agentCardBadges.dispose, 'dsh-better-sidebar: agent card badges')
   ctx.effect(() => registerChatMarkdownMentions(ctx), 'dsh-better-sidebar: chat Markdown mentions')
   // The shared draft-insert helpers (file tree / Tab) report refusals through
   // the plugin's ONE visible notice sink. Without this wiring they fell back
@@ -217,7 +238,7 @@ export function apply(ctx: Context): void {
     () => installClueInputTriggers(ctx, {
       face: service.clues,
       resolveWorkspaceId: session => resolveWorkspaceIdForSession(ctx, session.sessionId),
-      onNotice: message => { notifyClue(message) },
+      onNotice: (message) => { notifyClue(message) },
       openReference: reference => openClueReference(ctx, reference),
       // Every user-visible refusal follows the active locale. The copy is
       // created ONCE here but its stale-prone strings are lazy getters (insert
@@ -243,9 +264,13 @@ export function apply(ctx: Context): void {
   // released with this activation.
   const nativeGuide = createNativeGuideCatalog(ctx)
   ctx.effect(() => () => { nativeGuide.dispose() }, 'dsh-better-sidebar: native guide catalog')
-  const nativeSurface = createNativeSurface(ctx, nativeRecords, (tab, sessionId) => {
-    service.getTab(tab.type)?.onClose?.(tab, { sessionId })
-  })
+  // One live inventory of the tab types this plugin does NOT own — the host's
+  // terminal / browser / files pages and any third-party direct registration.
+  // The settings grid lists them read-only, so its count matches what the
+  // right column actually offers (#874). Released with this activation.
+  const nativeHostTabs = createHostTabCatalog(ctx)
+  ctx.effect(() => () => { nativeHostTabs.dispose() }, 'dsh-better-sidebar: native host tab catalog')
+  const nativeSurface = createNativeSurface(ctx, nativeRecords)
   service.setSurface(nativeSurface)
   // The optional dsh-context diagnostics: ONE controller per activation. It
   // re-proves the optional runtime faces itself, so the plugin needs no new
@@ -257,8 +282,13 @@ export function apply(ctx: Context): void {
   const diagnostics = createContextDiagnosticsHost(ctx)
   ctx.effect(
     () => registerNativeSurface({
-      ctx, store: sidebarStore, service, records: nativeRecords, diagnostics,
+      ctx,
+      store: sidebarStore,
+      service,
+      records: nativeRecords,
+      diagnostics,
       guideCatalog: nativeGuide.catalog,
+      hostTabs: nativeHostTabs.catalog,
       reportFailure: (phase, error) => { fail(`native ${phase}`, error) },
     }),
     'dsh-better-sidebar: native right-Sidebar registrations',
@@ -273,6 +303,13 @@ export function apply(ctx: Context): void {
   ctx.effect(
     () => registerOfficialSidechatCover(ctx),
     'dsh-better-sidebar: official side-chat cover',
+  )
+  // The side-conversation menu in the host composer's tool row: new /
+  // switch / save, rebuilt on `sessions.fork` and the `sideConversations`
+  // projection (see sidechat-header.tsx). Inert on every other Session.
+  ctx.effect(
+    () => registerSidechatComposerMenu(ctx),
+    'dsh-better-sidebar: side-chat composer menu',
   )
   // Cover the OFFICIAL Timeline tab's body (`sidebar.right.pane.tab` keyed at
   // `@deepseek-ai/dsh-timeline`, priority -1) when enabled in settings.
@@ -293,36 +330,60 @@ export function apply(ctx: Context): void {
       setSelectionMenuSettings(selectionSettingsOf(savedPrefs), () => ctx.locale.getSnapshot().active)
     }
     publishSettings()
-    const offSettings = sidebarStore.subscribe(() => { if (sidebarStore.getSnapshot().prefs !== savedPrefs) publishSettings() })
-    setClueSelectionActionContext({ onInsert: async input => {
-      if (input.target === 'side') {
-        if (input.sessionId === undefined) return false
-        const text = input.clueId === undefined ? input.reference?.text ?? input.insert
-          : serializeClueToken('clue', input.clueId) + '\n\n' + input.selection
-        await startSideConversation(ctx, input.sessionId, text)
-        return true
-      }
-      const inserted = input.sessionId !== undefined && (input.clueId === undefined
-        ? insertReferenceOrText(ctx, input.sessionId, input.reference ?? { label: input.selection.slice(0, 80), text: input.insert })
-        : insertClueSelectionReference(ctx, input.sessionId, { clueId: input.clueId, selection: input.selection, label: input.reference?.label }))
-      if (!inserted) notifyClue(t('clueInsertFailed'))
-      return inserted
-    } })
-    setClueSelectionActionStarter(async request => {
-      const result = await call<ClueActionRefreshResult & { prompt?: string }>('clues.actions.start', { ...request })
-      if (!active) return result
-      if (result.prompt !== undefined) {
-        const childId = await startSideConversation(ctx, request.sessionId, result.prompt)
-        if (!active) return result
-        if (childId !== undefined) refresh.track(request, { ...result, deliveryId: childId })
-      } else {
-        refresh.track(request, result)
-        // A profile-delivered side chat is a plugin-side subagent thread; the
-        // official engine owns its own fork flow, so this legacy delivery only
-        // opens when the subagent engine is in force.
-        if (request.target === 'side' && result.deliveryId !== undefined && !sidechatUsesOfficialEngine(ctx)) {
-          openSelectionSidechat(ctx, request.sessionId, result.deliveryId)
+    const offSettings = sidebarStore.subscribe(() => {
+      if (sidebarStore.getSnapshot().prefs !== savedPrefs)
+        publishSettings()
+    })
+    setClueSelectionActionContext({
+      onInsert: async (input) => {
+        if (input.target === 'side') {
+          if (input.sessionId === undefined)
+            return false
+          const text = input.clueId === undefined
+            ? input.reference?.text ?? input.insert
+            : `${serializeClueToken('clue', input.clueId)}\n\n${input.selection}`
+          try {
+            await startSideConversation(ctx, input.sessionId, text)
+          }
+          catch (error) {
+            console.error('[dsh-better-sidebar] side-conversation insertion failed:', error)
+            throw new Error(t(officialSidechatFailureKey(error)), { cause: error })
+          }
+          return true
         }
+        const inserted = input.sessionId !== undefined && (input.clueId === undefined
+          ? insertReferenceOrText(ctx, input.sessionId, input.reference ?? {
+              label: input.selection.slice(0, 80),
+              text: input.insert,
+            })
+          : insertClueSelectionReference(ctx, input.sessionId, { clueId: input.clueId, selection: input.selection, label: input.reference?.label }))
+        if (!inserted)
+          notifyClue(t('clueInsertFailed'))
+        return inserted
+      },
+    })
+    setClueSelectionActionStarter(async (request) => {
+      const result = await call<ClueActionRefreshResult & { prompt?: string }>('clues.actions.start', { ...request })
+      if (!active)
+        return result
+      if (result.prompt !== undefined) {
+        let childId: string | undefined
+        try {
+          childId = await startSideConversation(ctx, request.sessionId, result.prompt)
+        }
+        catch (error) {
+          if (!active)
+            return result
+          console.error('[dsh-better-sidebar] side conversation failed:', error)
+          throw new Error(t(officialSidechatFailureKey(error)), { cause: error })
+        }
+        if (!active)
+          return result
+        if (childId !== undefined)
+          refresh.track(request, { ...result, deliveryId: childId })
+      }
+      else {
+        refresh.track(request, result)
       }
       return result
     })
@@ -333,6 +394,14 @@ export function apply(ctx: Context): void {
   ctx.effect(
     () => registerBottomToggle(ctx, sidebarStore),
     'dsh-better-sidebar: bottom-workbench toggle',
+  )
+  // The macOS-desktop-only "close window" control, at the inner end of the same
+  // header utilities row (dock toggle 10, diagnostics 20, this 30). It renders
+  // nothing on Web or on Windows / Linux desktop (those shells keep their native
+  // title-bar close button; Web has no keyboard bridge behind closeWindow).
+  ctx.effect(
+    () => registerCloseWindow(ctx),
+    'dsh-better-sidebar: close window control',
   )
   ctx.effect(
     () => () => { nativeSurface.dispose(); service.setSurface(undefined) },
@@ -350,7 +419,7 @@ export function apply(ctx: Context): void {
   // service (eating our own dogfood). The disposer unregisters them on
   // fiber disposal (HMR-safe).
   ctx.effect(
-    () => registerBuiltins(ctx, service),
+    () => registerBuiltins(ctx, service, service.agentCardBadges.Badges),
     'dsh-better-sidebar: register built-in tabs and viewers',
   )
   // The quote chip's input-trigger source ("add selection to conversation"):
@@ -385,11 +454,19 @@ export function apply(ctx: Context): void {
       let mounted = false
       let bodyObserver: MutationObserver | undefined
       let hostCheckFrame: number | null = null
+      /** The degraded-mode viewport sync (see scheduleHostCheck), while it runs. */
+      let hostSync: FrameLoop | undefined
+      const stopHostSync = (): void => {
+        hostSync?.stop()
+        hostSync = undefined
+      }
       const unmount = (): void => {
-        if (!mounted) return
+        if (!mounted)
+          return
         mounted = false
         bodyObserver?.disconnect()
         bodyObserver = undefined
+        stopHostSync()
         if (hostCheckFrame !== null) {
           cancelAnimationFrame(hostCheckFrame)
           hostCheckFrame = null
@@ -399,11 +476,14 @@ export function apply(ctx: Context): void {
         host?.remove()
         host = undefined
       }
-      /** Re-attach the host if the page (a desktop shell wrapper, SPA
+      /**
+       * Re-attach the host if the page (a desktop shell wrapper, SPA
        *  navigation, …) ever removes it from <body>. Cheap: childList only,
-       *  no subtree, no attribute filtering. */
+       *  no subtree, no attribute filtering.
+       */
       const guardAnchor = (): void => {
-        if (bodyObserver !== undefined) return
+        if (bodyObserver !== undefined)
+          return
         bodyObserver = new MutationObserver(() => {
           if (host !== undefined && !document.body.contains(host)) {
             document.body.appendChild(host)
@@ -411,17 +491,35 @@ export function apply(ctx: Context): void {
         })
         bodyObserver.observe(document.body, { childList: true })
       }
-      /** One-shot geometry self-check: if the host page transforms
+      /**
+       * One-shot geometry self-check: if the host page transforms
        *  <html>/<body> itself (exotic shells), a fixed panel host would
        *  track the transformed box instead of the viewport. Flip the
-       *  degraded mode and pin the host to the viewport every frame until
-       *  the ancestor transform is actually gone. The normal path (no
-       *  page-level transform) never runs the sync loop. */
+       *  degraded mode and pin the host to the viewport until the ancestor
+       *  transform is actually gone. The normal path (no page-level
+       *  transform) never runs the sync loop.
+       *
+       *  The sync is a RESIDENT loop that reads layout on every pass
+       *  (getBoundingClientRect + a computed-zoom walk up the ancestor chain),
+       *  so it runs behind `createFrameLoop`: an uncapped one forces layout at
+       *  the panel's refresh rate — five times the work for the same answer on
+       *  a 300 Hz display (#1355).
+       */
       const scheduleHostCheck = (): void => {
-        hostCheckFrame ??= requestAnimationFrame(() => {
+        // The panel host commits with `mount()`, but this probe's frame can land
+        // BEFORE React's commit — a one-shot check that gives up on the first
+        // empty frame therefore leaves a transformed shell permanently
+        // un-degraded (the observed #1355 lane failure). Wait for the host
+        // instead, bounded, and keep the check itself one-shot otherwise.
+        let attempts = 0
+        const probe = (): void => {
           hostCheckFrame = null
           const layer = host?.querySelector<HTMLElement>('[data-dsh-panel-host]')
-          if (layer === null || layer === undefined) return
+          if (layer === null || layer === undefined) {
+            if (attempts++ < 120)
+              hostCheckFrame = requestAnimationFrame(probe)
+            return
+          }
           // Viewport height units are scaled by CSS zoom even though the
           // fixed inset width still fits the viewport. Only normalize that
           // expected height; rect/offset ratios would also hide real transforms.
@@ -429,7 +527,8 @@ export function apply(ctx: Context): void {
             let zoom = 1
             for (let node: HTMLElement | null = layer; node !== null; node = node.parentElement) {
               const value = Number.parseFloat(getComputedStyle(node).zoom)
-              if (Number.isFinite(value) && value > 0) zoom *= value
+              if (Number.isFinite(value) && value > 0)
+                zoom *= value
             }
             return window.innerHeight * zoom
           }
@@ -449,7 +548,7 @@ export function apply(ctx: Context): void {
           // our correction applies would otherwise look "fixed" and the
           // offset would return immediately (CR #232 P1).
           let applied = { x: 0, y: 0 }
-          const sync = (): void => {
+          const sync = (): boolean => {
             const r = layer.getBoundingClientRect()
             const rawLeft = r.left - applied.x
             const rawTop = r.top - applied.y
@@ -457,20 +556,24 @@ export function apply(ctx: Context): void {
               && Math.abs(r.width - window.innerWidth) <= 1 && Math.abs(r.height - expectedHeight()) <= 1) {
               layer.removeAttribute('data-dsh-panel-host-degraded')
               layer.style.transform = ''
-              return
+              return false
             }
             const next = { x: -rawLeft, y: -rawTop }
             if (next.x !== applied.x || next.y !== applied.y) {
               applied = next
               layer.style.transform = `translate(${applied.x}px, ${applied.y}px)`
             }
-            hostCheckFrame = requestAnimationFrame(sync)
+            return true
           }
-          hostCheckFrame = requestAnimationFrame(sync)
-        })
+          stopHostSync()
+          hostSync = createFrameLoop(sync)
+          hostSync.start()
+        }
+        hostCheckFrame ??= requestAnimationFrame(probe)
       }
       const mount = (): void => {
-        if (mounted || disposed) return
+        if (mounted || disposed)
+          return
         try {
           host = document.createElement('div')
           host.setAttribute('data-dsh-better-sidebar', '')
@@ -496,12 +599,14 @@ export function apply(ctx: Context): void {
           mounted = true
           guardAnchor()
           scheduleHostCheck()
-        } catch (error) {
+        }
+        catch (error) {
           fail('mount', error)
         }
       }
       const sync = async (): Promise<void> => {
-        if (disposed) return
+        if (disposed)
+          return
         // Resolve the user's side card prefs and the external-disable flag
         // from ONE settings fetch BEFORE the first session seeds, so a
         // brand-new conversation opens (or stays closed) at the chosen width
@@ -513,18 +618,21 @@ export function apply(ctx: Context): void {
         // so one round trip covers both decisions.
         const generation = ++syncGeneration
         const apply = (decision: BootDecision): void => {
-          if (disposed || generation < appliedGeneration) return
+          if (disposed || generation < appliedGeneration)
+            return
           appliedGeneration = generation
           sidebarStore.setPrefs(decision.prefs)
           // Mutual exclusion with the dsh-web-ui family right panel: while the
           // aionui-panel provider is selected, the sidebar must not mount at
           // all. Re-evaluated on every settings-document update (live switch).
           sidebarStore.setSuspended(decision.suspended)
-          if (decision.suspended) unmount()
+          if (decision.suspended)
+            unmount()
           else mount()
         }
         const decision = await awaitBootDecision(api, apply)
-        if (disposed) return
+        if (disposed)
+          return
         if (decision !== null) {
           apply(decision)
           return
@@ -532,7 +640,8 @@ export function apply(ctx: Context): void {
         // First paint on the defaults. A late answer may already have applied
         // (its continuation can win the microtask race), and a newer sync's
         // answer may have too — both already chose mounted / unmounted.
-        if (generation > appliedGeneration) mount()
+        if (generation > appliedGeneration)
+          mount()
       }
       // setPrefs and mount() run inside sync(); a rejection there would leave
       // the sidebar unmounted with a dead toggle as its only symptom.
@@ -573,7 +682,7 @@ export function apply(ctx: Context): void {
               const plan = await resolveDrawioOpen(target, image.src, root)
               if (plan === null) return null
               return {
-                label: t('imagePreviewEditDrawio'),
+                label: 'Edit in Draw.io',
                 run: () => {
                   if (plan.kind === 'native') {
                     openSidebarFile(
@@ -621,7 +730,7 @@ export function apply(ctx: Context): void {
               const source = await resolveExcalidrawSource(target)
               if (source === null) return null
               return {
-                label: t('imagePreviewEditExcalidraw'),
+                label: 'Edit in Excalidraw',
                 run: () => {
                   const openScene = (): void => {
                     openSidebarFile(
@@ -718,7 +827,7 @@ export function apply(ctx: Context): void {
             return matchUrlTarget(enabled, url)?.id
           }
           return registerLinkInterception({
-            takeoverEnabled: (url) => shouldTakeOverLink(url, {
+            takeoverEnabled: url => shouldTakeOverLink(url, {
               suspended: sidebarStore.getSuspended(),
               resolveTarget: urlTargetOf,
             }),
@@ -728,7 +837,7 @@ export function apply(ctx: Context): void {
                 // Re-checked at open time: the claim above and this open are
                 // separate turns, so the type may be gone (plugin unloaded,
                 // switched off) by now.
-                isAvailable: (type) => isTargetAvailable(
+                isAvailable: type => isTargetAvailable(
                   type,
                   service.getTabs(),
                   sidebarStore.getPrefs().tabsEnabled,
@@ -738,7 +847,8 @@ export function apply(ctx: Context): void {
             },
             selfOrigin: window.location.origin,
           })
-        } catch (error) {
+        }
+        catch (error) {
           fail('interception', error)
           return () => {}
         }
@@ -758,7 +868,8 @@ export function apply(ctx: Context): void {
       () => {
         try {
           return registerImeGuard()
-        } catch (error) {
+        }
+        catch (error) {
           fail('ime guard', error)
           return () => {}
         }
@@ -790,9 +901,15 @@ export function apply(ctx: Context): void {
       id: 'better-sidebar',
       order: 100,
       label: () => t('settingsNav'),
-      inject: () => ({ store: sidebarStore, service, guideCatalog: nativeGuide.catalog }),
+      inject: () => ({
+        store: sidebarStore,
+        service,
+        guideCatalog: nativeGuide.catalog,
+        hostTabs: nativeHostTabs.catalog,
+      }),
     }, SideCardSection))
-  } catch (error) {
+  }
+  catch (error) {
     fail('load', error)
   }
 }

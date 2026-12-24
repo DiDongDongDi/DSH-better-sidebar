@@ -13,13 +13,13 @@
  * file path or remote URL the host captured, since that renderer does not
  * keep the original token.
  */
-import type { Context } from '../context-types.ts'
-import { appendToDraft } from './conversation-draft.ts'
+import type { Context } from '../shared/context-types.ts'
+import { appendToDraft } from './sidechat/conversation-draft.ts'
 import { fallbackImageMarkdown, formatImageMarkdown } from './image-markdown.ts'
 import { IMAGE_PREVIEW_ATTR, IMAGE_SURFACE_SELECTOR } from './image-preview.ts'
 import { markdownForImage } from './image-markdown-source.tsx'
-import { t } from './locales.ts'
-import css from './sidebar.module.css'
+import { t } from './locales/index.ts'
+import css from './shell/shell.module.css'
 
 const MENU_ATTR = 'data-dsh-image-markdown-menu'
 const IGNORE_ATTR = 'data-dsh-image-preview-ignore'

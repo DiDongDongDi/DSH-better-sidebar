@@ -24,10 +24,10 @@
  * teardown needs.
  */
 import { IMAGE_MARKDOWN_ATTR, markdownForImage } from './image-markdown-source.tsx'
-import { isPlainLeftClick } from './link-intercept.ts'
-import { t } from './locales.ts'
-import css from './sidebar.module.css'
-import { getViewportInset } from './viewport-inset.ts'
+import { isPlainLeftClick } from './shell/link-intercept.ts'
+import { t } from './locales/index.ts'
+import css from './shell/shell.module.css'
+import { getViewportInset } from './shell/viewport-inset.ts'
 
 /** Marker on the fullscreen overlay — also its own opt-out boundary. */
 export const IMAGE_PREVIEW_ATTR = 'data-dsh-image-preview'
@@ -255,7 +255,7 @@ export function openImagePreview(target: ImagePreviewTarget, opts: ImagePreviewO
   overlay.setAttribute(IMAGE_PREVIEW_ATTR, '')
   overlay.setAttribute('role', 'dialog')
   overlay.setAttribute('aria-modal', 'true')
-  overlay.setAttribute('aria-label', t('sideChatImageDialog'))
+  overlay.setAttribute('aria-label', 'Image preview')
 
   const toolbar = doc.createElement('div')
   toolbar.className = css.imagePreviewToolbar ?? ''
@@ -290,7 +290,7 @@ export function openImagePreview(target: ImagePreviewTarget, opts: ImagePreviewO
   const error = doc.createElement('div')
   error.className = css.imagePreviewError ?? ''
   error.setAttribute('data-dsh-image-preview-error', '')
-  error.textContent = t('sideChatImageFailed')
+  error.textContent = 'Image preview unavailable'
   error.hidden = true
   overlay.appendChild(error)
   const onImageError = (): void => { error.hidden = false }
@@ -353,7 +353,7 @@ export function openImagePreview(target: ImagePreviewTarget, opts: ImagePreviewO
   addButton(t('mermaidZoomOut'), '−', () => { zoom(1 / ZOOM_STEP) })
   addButton(t('mermaidZoomIn'), '+', () => { zoom(ZOOM_STEP) })
   addButton(t('mermaidZoomReset'), '⟳', reset)
-  addButton(t('sideChatImageClose'), '✕', close)
+  addButton(t('close'), '✕', close)
 
   const addEditAction = (
     resolveEdit: (target: ImagePreviewTarget) => Promise<ImageEditAction | null>,

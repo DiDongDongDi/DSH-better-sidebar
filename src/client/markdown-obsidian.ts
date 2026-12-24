@@ -27,10 +27,10 @@
  * not turned into an image.
  */
 
-import { parseMarkdownImageDir } from '../prefs-shared.ts'
-import { maskCodeRegions } from './markdown-code.ts'
-import { normalizeLocalPath } from './markdown-images.ts'
-import { isAbsolutePath } from './paths.ts'
+import { parseMarkdownImageDir } from '../shared/prefs-shared.ts'
+import { maskCodeRegions } from './editor/markdown-code.ts'
+import { normalizeLocalPath } from './editor/markdown-images.ts'
+import { isAbsolutePath } from './explorer/paths.ts'
 
 /** Extensions an Obsidian image embed may name. */
 const IMAGE_EXT_RE = /\.(?:apng|avif|bmp|gif|ico|jpe?g|png|svg|tiff?|webp)$/i

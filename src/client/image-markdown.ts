@@ -12,7 +12,7 @@
  * Code regions are masked first, the same way the image rewriters do, so a
  * documented example inside a fence is not offered as the picture's source.
  */
-import { maskCodeRegions } from './markdown-code.ts'
+import { maskCodeRegions } from './editor/markdown-code.ts'
 
 /** One image token found in markdown source, in document order. */
 export interface AuthoredImageMarkdown {

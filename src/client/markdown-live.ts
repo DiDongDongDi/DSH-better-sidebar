@@ -23,14 +23,14 @@ import {
   type DecorationSet,
 } from '@codemirror/view'
 import DOMPurify from 'dompurify'
-import { markdownFrontmatterSpan } from './markdown-frontmatter.ts'
+import { markdownFrontmatterSpan } from './editor/markdown-frontmatter.ts'
 import { extractMarkdownOutline } from './markdown-headings.ts'
-import { githubHeadingSlug } from './markdown-navigation.ts'
-import { loadChunk } from './chunk-loader.ts'
+import { githubHeadingSlug } from './editor/markdown-navigation.ts'
+import { loadChunk } from './shell/chunk-loader.ts'
 import { orderedListMarkerForDepth } from './markdown-list.ts'
-import { sanitizeSvg } from './mermaid-sanitize.ts'
-import { isDarkScheme } from './theme.ts'
-import { t } from './locales.ts'
+import { sanitizeSvg } from './editor/mermaid-sanitize.ts'
+import { isDarkScheme } from './shell/theme.ts'
+import { t } from './locales/index.ts'
 
 /** The slice of a Lezer node this file walks. Typed locally so the editor
  *  chunk does not take a direct dependency on `@lezer/common`. */

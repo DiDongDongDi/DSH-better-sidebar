@@ -1,3 +1,4 @@
+import type { APIRequestContext } from '@playwright/test'
 /**
  * Headless-render mount lane: prove the npm-packed plugin mounts into a real
  * `dsh web` instance and renders without crashing the shell.
@@ -31,24 +32,30 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { PAGE_URL, composerEditable, createHostApi, dismissOnboarding, gotoPage, hostRpc, sendFirstMessage, sidebarApi } from './host'
+import { expect, test } from '@playwright/test'
+import { composerEditable, createHostApi, dismissOnboarding, gotoPage, hostRpc, PAGE_URL, sendFirstMessage, sidebarApi } from './host.ts'
 
 /** Workspace the sidebar renders against (created by the lane's seeding). */
 const WORKSPACE_PATH = process.env.DSH_E2E_WORKSPACE ?? join(tmpdir(), 'dsh-e2e-workspace')
 
-/** A file seeded into the workspace, opened through the Files window's tree to
- *  exercise the file-open path (editor chunk = client-editor.js). */
+/**
+ * A file seeded into the workspace, opened through the Files window's tree to
+ *  exercise the file-open path (editor chunk = client-editor.js).
+ */
 const SEEDED_FILE = 'hello.txt'
 
-/** A markdown file with a mermaid fence, opened through the Files window's
+/**
+ * A markdown file with a mermaid fence, opened through the Files window's
  *  tree to force the lazily-packed mermaid chunk (client-mermaid.js) to load
- *  and render a sanitized SVG diagram. */
+ *  and render a sanitized SVG diagram.
+ */
 const SEEDED_MD_FILE = 'diagram.md'
 
-/** A GitHub-style README markdown (badge div, <details> nesting markdown,
+/**
+ * A GitHub-style README markdown (badge div, <details> nesting markdown,
  *  inline tags in table cells), opened through the Files window's tree to
- *  prove raw-HTML runs render as sanitized DOM and the TOC outline works. */
+ *  prove raw-HTML runs render as sanitized DOM and the TOC outline works.
+ */
 const SEEDED_README_FILE = 'readme-style.md'
 
 /** A 1×1 PNG for the markdown local-image probe. */
@@ -58,7 +65,7 @@ const ONE_PIXEL_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 /**
  * The plugin's crash markers. The client mounts inside an error boundary that
  * renders a strip whose text starts with these prefixes instead of crashing
- * (see src/client/index.tsx `fail()` and src/client/RenderBoundary.tsx).
+ * (see src/client/index.tsx `fail()` and src/client/render-boundary.tsx).
  */
 const CRASH_STRIP_PATTERNS = [/^dsh-better-sidebar:/, /^\[dsh-better-sidebar\]/]
 
@@ -77,16 +84,27 @@ const CRASH_STRIP_PATTERNS = [/^dsh-better-sidebar:/, /^\[dsh-better-sidebar\]/]
  * Browser tabs"), and every lane here drives the web profile. Listing it would
  * demand a guide entry the host itself has stopped offering.
  */
-const PLUGIN_TABS = ['files', 'git', 'subagent', 'dsh-better-sidebar:sidechat', 'clues'] as const
+const PLUGIN_TABS = [
+  'files',
+  'git',
+  'subagent',
+  'dsh-better-sidebar:sidechat',
+  'clues',
+] as const
 const HOST_OWNED_TABS = ['terminal'] as const
-const NATIVE_TABS: readonly string[] = [...PLUGIN_TABS, ...HOST_OWNED_TABS]
+const NATIVE_TABS: readonly string[] = [
+  ...PLUGIN_TABS,
+  ...HOST_OWNED_TABS,
+]
 
 let api: APIRequestContext
 /** The seeded session id (captured by seedSession; the Side Chat smoke's parent). */
 let seededSessionId: string
 
-/** Seed one workspace + one session (plus files for the editor/mermaid-chunk
- *  probes) through the host's unary RPC surface. */
+/**
+ * Seed one workspace + one session (plus files for the editor/mermaid-chunk
+ *  probes) through the host's unary RPC surface.
+ */
 async function seedSession(): Promise<void> {
   mkdirSync(WORKSPACE_PATH, { recursive: true })
   writeFileSync(join(WORKSPACE_PATH, SEEDED_FILE), 'hello from the mount lane\n')
@@ -170,7 +188,6 @@ test.beforeAll(async () => {
   await seedSession()
 })
 
-
 test.beforeEach(async ({ page }) => {
   // First-visit help has its own real-host test. These shell sweeps use an
   // acknowledged browser and navigate PAGE_URL directly rather than gotoPage.
@@ -178,7 +195,8 @@ test.beforeEach(async ({ page }) => {
     // Init scripts run in EVERY frame; a sandboxed preview frame (no
     // allow-same-origin) throws on localStorage access. Only the top document
     // carries the plugin's storage.
-    if (window === window.top) localStorage.setItem('dsh-better-sidebar:clues-help-seen-v2', '1')
+    if (window === window.top)
+      localStorage.setItem('dsh-better-sidebar:clues-help-seen-v2', '1')
   })
 })
 
@@ -186,97 +204,13 @@ test.afterAll(async () => {
   await api?.dispose()
 })
 
-/** Set the side-chat page mode through the scratch profile's settings route. */
-async function setSidechatTabs(mode: 'single' | 'multiple'): Promise<void> {
-  const current = await api.post(sidebarApi('settings.get'), { data: {} })
-  expect(current.ok(), `settings.get: ${current.status()}`).toBe(true)
-  const body = await current.json() as { value?: { pluginSettings?: Record<string, Record<string, unknown>> } }
-  const pluginSettings = {
-    ...(body.value?.pluginSettings ?? {}),
-    sidechat: { ...(body.value?.pluginSettings?.sidechat ?? {}), tabs: mode },
-  }
-  const update = await api.post(sidebarApi('settings.update'), { data: { patch: { pluginSettings } } })
-  expect(update.ok(), `settings.update (sidechat tabs): ${update.status()} ${await update.text()}`).toBe(true)
-}
-
-/** Stub the side-chat transport for deterministic host/DOM-only assertions. */
-async function stubSidechat(page: Page): Promise<{ starts: () => number; pulls: string[] }> {
-  const state = { starts: 0, pulls: [] as string[] }
-  await page.route('**/sidebar/api/sidechat.*', async route => {
-    const method = route.request().url().split('/').pop()
-    const body = route.request().postDataJSON() as { childId?: string }
-    let value: unknown = { accepted: true }
-    if (method === 'sidechat.start') value = { childId: `test-thread-${++state.starts}` }
-    if (method === 'sidechat.info') value = { live: false, preset: 'test' }
-    if (method === 'sidechat.models') value = { available: false, groups: [], failures: [] }
-    if (method === 'sidechat.events') {
-      state.pulls.push(body.childId ?? '')
-      value = { events: [], live: [], pending: [] }
-    }
-    await route.fulfill({ json: { ok: true, value } })
-  })
-  return { starts: () => state.starts, pulls: state.pulls }
-}
-
-test('sidechat default: repeated guide opens keep the one shared page', async ({ page }) => {
-  await setSidechatTabs('single')
-  const sidechat = await stubSidechat(page)
-  await page.goto(PAGE_URL, { waitUntil: 'domcontentloaded' })
-  await expect(page.locator('[data-dsh-better-sidebar]')).toBeAttached({ timeout: 90_000 })
-  await dismissOnboarding(page)
-  await sendFirstMessage(page)
-  await page.locator('[data-sidebar-right-expand]').first().click()
-  await page.locator('[data-sidebar-right-guide-entry="dsh-better-sidebar:sidechat"]').click()
-  await expect.poll(() => sidechat.starts()).toBe(1)
-  const tabs = page.locator('[data-sidebar-right-panel] [role="tab"]')
-  const initial = await tabs.count()
-  await page.locator('[data-dockkit-add-tab]').first().click()
-  await page.locator('[data-sidebar-right-guide-entry="dsh-better-sidebar:sidechat"]').click()
-  // The host focuses the shared page; no second thread and no second tab.
-  await expect(tabs).toHaveCount(initial)
-  expect(sidechat.starts()).toBe(1)
-})
-
-test('sidechat multi-instance: both plus buttons preserve independent tabs across reload', async ({ page }) => {
-  await setSidechatTabs('multiple')
-  const sidechat = await stubSidechat(page)
-  await page.goto(PAGE_URL, { waitUntil: 'domcontentloaded' })
-  await expect(page.locator('[data-dsh-better-sidebar]')).toBeAttached({ timeout: 90_000 })
-  await dismissOnboarding(page)
-  await sendFirstMessage(page)
-  await page.locator('[data-sidebar-right-expand]').first().click()
-  await page.locator('[data-sidebar-right-guide-entry="dsh-better-sidebar:sidechat"]').click()
-  await expect.poll(() => sidechat.starts()).toBe(1)
-  await expect.poll(() => sidechat.pulls.includes('test-thread-1')).toBe(true)
-  const tabs = page.locator('[data-sidebar-right-panel] [role="tab"]')
-  const initial = await tabs.count()
-  await page.locator('[data-dockkit-add-tab]').first().click()
-  await page.locator('[data-sidebar-right-guide-entry="dsh-better-sidebar:sidechat"]').click()
-  await expect.poll(() => sidechat.starts()).toBe(2)
-  await expect(tabs).toHaveCount(initial + 1)
-  await expect.poll(() => sidechat.pulls.includes('test-thread-2')).toBe(true)
-  await page.locator('[data-dsh-native-tab-host]:visible button[aria-label="新建对话"], [data-dsh-native-tab-host]:visible button[aria-label="New thread"]').click()
-  await expect.poll(() => sidechat.starts()).toBe(3)
-  await expect(tabs).toHaveCount(initial + 2)
-  await expect.poll(() => sidechat.pulls.includes('test-thread-3')).toBe(true)
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('dsh-sidebar:v1:native-sidechat-bindings') ?? '[]') as Array<{ threadId: string }>)
-  expect(saved.map(row => row.threadId).sort()).toEqual(['test-thread-1', 'test-thread-2', 'test-thread-3'])
-  sidechat.pulls.length = 0
-  await page.reload({ waitUntil: 'domcontentloaded' })
-  await expect(page.locator('[data-dsh-better-sidebar]')).toBeAttached({ timeout: 90_000 })
-  await expect(tabs).toHaveCount(initial + 2, { timeout: 30_000 })
-  for (let index = 0; index < await tabs.count(); index++) await tabs.nth(index).click()
-  await expect.poll(() => new Set(sidechat.pulls).size).toBe(3)
-  expect(sidechat.starts(), 'reload must not create replacement threads').toBe(3)
-  await setSidechatTabs('single')
-})
-
 test('plugin mounts into the DSH shell and survives a built-in tab sweep', async ({ page }) => {
   const pageErrors: string[] = []
   const consoleErrors: string[] = []
-  page.on('pageerror', (error) => pageErrors.push(String(error)))
+  page.on('pageerror', error => pageErrors.push(String(error)))
   page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text())
+    if (message.type() === 'error')
+      consoleErrors.push(message.text())
   })
 
   // A fake Window Controls Overlay so the test can play the desktop shell's
@@ -290,14 +224,20 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
       configurable: true,
       value: {
         get visible() { return band.visible },
-        getTitlebarAreaRect: () => ({ x: 0, y: 0, width: window.innerWidth, height: band.height }),
+        getTitlebarAreaRect: () => ({
+          x: 0,
+          y: 0,
+          width: window.innerWidth,
+          height: band.height,
+        }),
         addEventListener: (type: string, listener: () => void) => {
-          if (type === 'geometrychange') listeners.add(listener)
+          if (type === 'geometrychange')
+            listeners.add(listener)
         },
         removeEventListener: (_type: string, listener: () => void) => { listeners.delete(listener) },
       },
     })
-    ;(window as unknown as { __setTitlebarBand(height: number): void }).__setTitlebarBand = (height) => {
+    ;(window as unknown as { __setTitlebarBand: (height: number) => void }).__setTitlebarBand = (height) => {
       band.height = height
       for (const listener of listeners) listener()
     }
@@ -311,7 +251,7 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   // before the tree click below — so the response wait must be armed BEFORE
   // goto, or it misses the fetch and times out.
   const editorChunk = page.waitForResponse(
-    (response) => response.url().includes('/sidebar/bundle/editor.js'),
+    response => response.url().includes('/sidebar/bundle/editor.js'),
     { timeout: 120_000 },
   )
   await page.goto(PAGE_URL, { waitUntil: 'domcontentloaded' })
@@ -326,7 +266,7 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   // dynamic-plugin panel (fixed, 30) so that surface is never hidden behind
   // the workbench, and below the DSH float stack (100+).
   const hostZ = await page.locator('[data-dsh-panel-host]').evaluate(
-    (el) => Number.parseFloat(getComputedStyle(el).zIndex),
+    el => Number.parseFloat(getComputedStyle(el).zIndex),
   )
   expect(hostZ).toBeGreaterThan(20)
   expect(hostZ).toBeLessThan(30)
@@ -370,8 +310,8 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
     const stripTexts = await sidebar.locator('div').evaluateAll(
       (nodes, patterns) => nodes.filter((node) => {
         const text = (node.textContent ?? '').trim()
-        return patterns.some((pattern) => pattern.test(text))
-      }).map((node) => (node.textContent ?? '').trim()),
+        return patterns.some(pattern => pattern.test(text))
+      }).map(node => (node.textContent ?? '').trim()),
       CRASH_STRIP_PATTERNS,
     )
     expect(stripTexts, 'a dsh-better-sidebar error strip is present in the sidebar').toEqual([])
@@ -409,16 +349,25 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   // follows the measured pane width (two columns from 520px on).
   const startPage = page.locator('[data-dsh-guide-grid]')
   await expect(startPage, 'the plugin start-page takeover must own the guide body').toBeVisible({ timeout: 30_000 })
-  const startPageGeometry = await startPage.evaluate((element) => ({
+  const startPageGeometry = await startPage.evaluate(element => ({
     width: element.clientWidth,
     columns: element.getAttribute('data-guide-columns'),
     align: element.getAttribute('data-guide-align'),
   }))
-  expect(startPageGeometry.columns).toBe(startPageGeometry.width >= 520 ? '2' : '1')
+  expect(startPageGeometry.columns).toBe(startPageGeometry.width >= 520
+    ? '2'
+    : '1')
   expect(startPageGeometry.align).toBe('center')
   expect(await startPage.locator('[data-sidebar-right-guide-entry]').evaluateAll(nodes =>
     nodes.map(node => node.getAttribute('data-sidebar-right-guide-entry'))))
-    .toEqual(['files', 'dsh-better-sidebar:sidechat', 'git', 'clues', 'subagent', 'terminal'])
+    .toEqual([
+      'files',
+      'dsh-better-sidebar:sidechat',
+      'git',
+      'clues',
+      'subagent',
+      'terminal',
+    ])
   const clueCard = startPage.locator('[data-sidebar-right-guide-entry="clues"]')
   await expect(clueCard).toContainText('Clues (beta)')
   await expect(clueCard).toContainText('A context hub for local files, Feishu and GitHub')
@@ -432,11 +381,15 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   // More opens the same settings surface, not a second settings document.
   await startPage.locator('[data-guide-more]').click()
   await page.getByRole('menuitem', { name: 'Sidebar settings', exact: true }).click()
-  const guideSettings = pane.locator('[data-window-docked="true"]').filter({ has: page.locator('[data-sidebar-settings]') })
+  const guideSettings = pane.locator('[data-window-docked="true"]').filter({
+    has: page.locator('[data-sidebar-settings]'),
+  })
   await expect(guideSettings).toBeVisible()
   await expect(guideSettings.locator('[data-sidebar-settings]')).toContainText('General')
   await guideSettings.locator('[data-window-float]').click()
-  const floatingGuideSettings = page.locator('[data-floating-window]').filter({ has: page.locator('[data-sidebar-settings]') })
+  const floatingGuideSettings = page.locator('[data-floating-window]').filter({
+    has: page.locator('[data-sidebar-settings]'),
+  })
   await floatingGuideSettings.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(startPage).toBeVisible()
 
@@ -468,9 +421,11 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
     const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
     let text: Node | null
     while ((text = walker.nextNode()) !== null) {
-      if (text.textContent?.trim() && !svg.contains(text)) break
+      if (text.textContent?.trim() && !svg.contains(text))
+        break
     }
-    if (text === null) throw new Error('tab title text is missing')
+    if (text === null)
+      throw new Error('tab title text is missing')
     const range = document.createRange()
     range.selectNodeContents(text)
     return {
@@ -489,15 +444,18 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   // holds one guide tab, so re-seed it through the strip's add control before
   // every pick.
   for (const kind of NATIVE_TABS) {
-    if (await page.locator('[data-sidebar-right-guide]').count() === 0) await addTab.click()
+    if (await page.locator('[data-sidebar-right-guide]').count() === 0)
+      await addTab.click()
     const entry = page.locator(`[data-sidebar-right-guide-entry="${kind}"]`)
     await expect(entry, `guide entry "${kind}" must be reachable`).toHaveCount(1, { timeout: 30_000 })
     let changesRequests = 0
     /** Count the session-event requests the browser actually issues while idle. */
-    const countChangesRequest = (request: { url(): string }): void => {
-      if (request.url().includes('/sidebar/api/changes.ops')) changesRequests += 1
+    const countChangesRequest = (request: { url: () => string }): void => {
+      if (request.url().includes('/sidebar/api/changes.ops'))
+        changesRequests += 1
     }
-    if (kind === 'git') page.on('request', countChangesRequest)
+    if (kind === 'git')
+      page.on('request', countChangesRequest)
     await entry.click()
     if (kind === 'git') {
       await page.locator('[data-dsh-native-tab-host]:visible').getByRole('tab', { name: /^(Session|本轮文件)$/ }).click()
@@ -516,51 +474,42 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
     }
   }
 
-  // The sweep opened the Side Chat type, whose view auto-creates a thread and
-  // polls the transcript — that poll MUST ride the plugin's own
-  // sidechat.events route (the host transport this lane locks). The poll runs
-  // only while the tab is visible, so activate it first — THROUGH ITS GUIDE
-  // ENTRY, not by chip text: the chip follows the thread's own display title
-  // once the tab keeps its record (the state-retention fix), so `/Side Chat/`
-  // no longer names it.
-  if (await page.locator('[data-sidebar-right-guide]').count() === 0) await addTab.click()
+  // The sweep opened the Side Chat type, which is the plugin's HUB now: it
+  // lists the conversation's side conversations and starts the OFFICIAL
+  // plugin's forks. This mount lane's scratch profile has no official
+  // side-chat plugin, so the hub must show the one action that fixes that —
+  // the install/enable card that replaced the retired transcript.
+  if (await page.locator('[data-sidebar-right-guide]').count() === 0)
+    await addTab.click()
   await page.locator('[data-sidebar-right-guide-entry="dsh-better-sidebar:sidechat"]').click()
-  await expect
-    .poll(
-      () => page.evaluate(() =>
-        performance.getEntriesByType('resource').some(entry => entry.name.includes('/sidebar/api/sidechat.events'))),
-      { timeout: 30_000 },
-    )
-    .toBe(true)
+  const hub = page.locator('[data-sidebar-surface="sidechat-hub"]')
+  await expect(hub).toBeAttached({ timeout: 30_000 })
+  await expect(hub.locator('button', { hasText: /安装并启用|Install and enable/ })).toHaveCount(1)
 
   // The native tab body host is a BLOCK scroller with a definite height, not a
   // flex container, so a tab root that only declares `flex: 1` collapses to its
-  // content height — exactly how the side-chat composer used to drift away from
-  // the pane bottom. The native adapter wraps every body in a full-height column
-  // host; assert the box really fills its pane and the composer sits on the
-  // pane's floor. This is the regression guard for that fill contract.
+  // content height. The native adapter wraps every body in a full-height column
+  // host; the hub must still fill its pane.
   await expect
     .poll(
       () => page.evaluate(() => {
-        const hosts = [...document.querySelectorAll('[data-dsh-native-tab-host]')]
+        const hosts = [
+          ...document.querySelectorAll('[data-dsh-native-tab-host]'),
+        ]
         const host = hosts.find(element => element.getBoundingClientRect().height > 0)
-        if (host === undefined) return 'no visible native tab host'
-        // The wrapper's parent is the SLOT HOST, which renders with
-        // `display: contents` and therefore has no box of its own; the pane
-        // body is the first ancestor that actually draws one.
+        if (host === undefined)
+          return 'no visible native tab host'
         const view = host.ownerDocument.defaultView
         let paneBody = host.parentElement
         while (paneBody !== null && (view?.getComputedStyle(paneBody).display ?? '') === 'contents') {
           paneBody = paneBody.parentElement
         }
-        if (paneBody === null) return 'the native tab host has no boxed ancestor'
+        if (paneBody === null)
+          return 'the native tab host has no boxed ancestor'
         const fillGap = Math.round(paneBody.getBoundingClientRect().height - host.getBoundingClientRect().height)
-        if (Math.abs(fillGap) > 2) return `tab body does not fill its pane: gap ${fillGap}px`
-        const composer = document.querySelector('[class*="sidechatComposer"]')
-        if (composer === null) return 'the side-chat composer is not rendered'
-        // The composer's own 8px bottom margin is the only allowed gap.
-        const bottomGap = Math.round(paneBody.getBoundingClientRect().bottom - composer.getBoundingClientRect().bottom)
-        return bottomGap <= 12 ? 'filled' : `the composer sits ${bottomGap}px above the pane bottom`
+        return Math.abs(fillGap) > 2
+          ? `tab body does not fill its pane: gap ${fillGap}px`
+          : 'filled'
       }),
       { timeout: 30_000 },
     )
@@ -586,11 +535,16 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
     // full map is correct whether the host merges or replaces).
     const tabsEnabled: Record<string, boolean> = { ...originalTabsEnabled }
     for (const id of shrunken) tabsEnabled[id] = false
-    const tabsUpdate = await api.post(sidebarApi('settings.update'), { data: { patch: { tabsEnabled } } })
+    const tabsUpdate = await api.post(sidebarApi('settings.update'), {
+      data: {
+        patch: { tabsEnabled },
+      },
+    })
     expect(tabsUpdate.ok(), `settings.update (tabsEnabled): ${tabsUpdate.status()} ${await tabsUpdate.text()}`).toBe(true)
     // Re-seed the guide (a pane holds one guide tab) and wait for the
     // shrunken list: the three remaining entries render their descriptions.
-    if (await page.locator('[data-sidebar-right-guide]').count() === 0) await addTab.click()
+    if (await page.locator('[data-sidebar-right-guide]').count() === 0)
+      await addTab.click()
     const filesCapsule = page.locator('[data-sidebar-right-guide-entry="files"]')
     await expect(filesCapsule, 'the Files entry must still be offered after the shrink').toHaveCount(1, { timeout: 30_000 })
     await expect(
@@ -603,7 +557,8 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
         `the disabled "${disabled}" type must leave the guide`,
       ).toHaveCount(0)
     }
-  } finally {
+  }
+  finally {
     // Restore the profile's original prefs even on failure. The patch merges
     // key-wise, so sending the original map back is NOT enough — the three
     // `false` entries written above would survive. Every key this check
@@ -612,87 +567,38 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
     // (perf.e2e.ts) sweep the guide and would otherwise find types missing.
     const restored: Record<string, boolean> = { ...originalTabsEnabled }
     for (const id of shrunken) restored[id] = originalTabsEnabled[id] ?? true
-    const restore = await api.post(sidebarApi('settings.update'), { data: { patch: { tabsEnabled: restored } } })
+    const restore = await api.post(sidebarApi('settings.update'), {
+      data: {
+        patch: { tabsEnabled: restored },
+      },
+    })
     expect(restore.ok(), `settings.update (restore tabsEnabled): ${restore.status()} ${await restore.text()}`).toBe(true)
   }
 
-  // Side Chat host-route smoke against the REAL host: create a thread child
-  // under the seeded session (custom-seed creation through AgentRegistry),
-  // deliver a follow-up, cancel, and release it. The turn itself cannot run
-  // (keyless boot has no model route), but admission + creation + the wire
-  // envelope must all succeed — this is the deepest functional proof the
-  // mount lane can make without a provider, and it is what caught the 0.1.5
-  // `sessionPersistence.inspect` removal.
-  const start = await api.post(sidebarApi('sidechat.start'), {
+  // The subagent side-chat backend is retired: its creation route must answer
+  // 404 on the real host, and the hub is the only side-chat surface left.
+  const retired = await api.post(sidebarApi('sidechat.start'), {
     data: { sessionId: seededSessionId, question: 'mount lane smoke' },
   })
-  expect(start.ok(), `sidechat.start: ${start.status()} ${await start.text()}`).toBe(true)
-  const startBody = (await start.json()) as { ok: boolean; value?: { childId?: string }; error?: { code?: string; message?: string } }
-  expect(startBody.ok, `sidechat.start envelope: ${JSON.stringify(startBody)}`).toBe(true)
-  const childId = startBody.value?.childId
-  expect(childId, 'sidechat.start must return a child session id').toMatch(/^session-/)
-  const list = await hostRpc<{ items: Array<{ sessionId: string }> }>(api, 'session.list', {})
-  expect(
-    list.value.items.some(item => item.sessionId === childId),
-    'the thread child must appear in the host session list',
-  ).toBe(true)
-  const eventsLive = await api.post(sidebarApi('sidechat.events'), { data: { childId } })
-  expect(eventsLive.ok(), `sidechat.events (live): ${eventsLive.status()} ${await eventsLive.text()}`).toBe(true)
-  const eventsLiveBody = (await eventsLive.json()) as { ok: boolean; value?: { events?: Array<{ type: string }>; live?: unknown[]; pending?: unknown[] } }
-  expect(eventsLiveBody.ok, `sidechat.events envelope: ${JSON.stringify(eventsLiveBody)}`).toBe(true)
-  expect(Array.isArray(eventsLiveBody.value?.events), 'sidechat.events must answer an events array').toBe(true)
-  expect(Array.isArray(eventsLiveBody.value?.live), 'sidechat.events must answer a live-delta array').toBe(true)
-  expect(Array.isArray(eventsLiveBody.value?.pending), 'sidechat.events must answer a pending-queue array').toBe(true)
-  // Nothing is queued yet, so the queue is empty and dequeue is a no-op.
-  const dequeueIdle = await api.post(sidebarApi('sidechat.dequeue'), { data: { childId } })
-  expect(dequeueIdle.ok(), `sidechat.dequeue (idle): ${dequeueIdle.status()} ${await dequeueIdle.text()}`).toBe(true)
-  const dequeueIdleBody = (await dequeueIdle.json()) as { value?: { accepted?: boolean; removed?: number } }
-  expect(dequeueIdleBody.value, 'sidechat.dequeue must answer {accepted, removed}').toMatchObject({ accepted: true, removed: 0 })
-  // The per-thread model picker's catalog: the host service is present in the
-  // web profile, so the picker must be able to list groups (its ABSENCE is
-  // also a valid answer — `available: false` — but the shape must hold).
-  const models = await api.post(sidebarApi('sidechat.models'), { data: {} })
-  expect(models.ok(), `sidechat.models: ${models.status()} ${await models.text()}`).toBe(true)
-  const modelsBody = (await models.json()) as { ok: boolean; value?: { available?: boolean; groups?: unknown[] } }
-  expect(modelsBody.value, 'sidechat.models must answer {available, groups}').toMatchObject({ available: expect.any(Boolean) })
-  expect(Array.isArray(modelsBody.value?.groups), 'sidechat.models must answer a groups array').toBe(true)
-  // Model selection validates through the host LLM service: an unroutable
-  // provider is a bad-request, never a silent acceptance.
-  const badModel = await api.post(sidebarApi('sidechat.model'), {
-    data: { childId, provider: 'definitely-not-a-provider', model: 'nope' },
-  })
-  const badModelBody = (await badModel.json()) as { ok: boolean; error?: { code?: string } }
-  expect(badModelBody.ok, 'an unroutable model must be rejected').toBe(false)
-  expect(badModelBody.error?.code, 'the rejection must be a bad-request').toBe('bad-request')
-  for (const method of ['sidechat.prompt', 'sidechat.cancel', 'sidechat.dispose']) {
-    const response = await api.post(sidebarApi(method), {
-      data: method === 'sidechat.prompt' ? { childId, text: 'follow-up' } : { childId },
-    })
-    expect(response.ok(), `${method}: ${response.status()} ${await response.text()}`).toBe(true)
-  }
-  // After dispose the agent is gone: the same read must fall back to the
-  // PERSISTED log (the cold path a re-opened tab polls).
-  const eventsCold = await api.post(sidebarApi('sidechat.events'), { data: { childId } })
-  expect(eventsCold.ok(), `sidechat.events (cold): ${eventsCold.status()} ${await eventsCold.text()}`).toBe(true)
-  // A cold thread has no live inbox, so dequeue reports nothing removed
-  // instead of failing (the queue is a runtime object).
-  const dequeueCold = await api.post(sidebarApi('sidechat.dequeue'), { data: { childId, messageId: 'nope' } })
-  expect(dequeueCold.ok(), `sidechat.dequeue (cold): ${dequeueCold.status()} ${await dequeueCold.text()}`).toBe(true)
-  const dequeueColdBody = (await dequeueCold.json()) as { value?: { removed?: number } }
-  expect(dequeueColdBody.value, 'a cold dequeue removes nothing').toMatchObject({ accepted: true, removed: 0 })
+  const retiredBody = (await retired.json()) as { ok: boolean, error?: { code?: string } }
+  expect(retiredBody.ok, 'the retired sidechat.start route must not answer success').toBe(false)
+  expect(retiredBody.error?.code, 'the retired route must be an unknown method').toBe('not-found')
 
   // The editor chunk (client-editor.js) only loads when the plugin's files
   // window renders. The plugin took the built-in `files` kind over, so the
   // guide's Files entry IS the plugin's explorer: open it and click the seeded
   // file in its tree — the highest-risk surface (CodeMirror chunk + fs routes).
-  if (await page.locator('[data-sidebar-right-guide]').count() === 0) await addTab.click()
+  if (await page.locator('[data-sidebar-right-guide]').count() === 0)
+    await addTab.click()
   await page.locator('[data-sidebar-right-guide-entry="files"]').click()
   const fileRow = pane.locator(`[role="button"][title$="${SEEDED_FILE}"]:visible`)
   await expect(fileRow, `the seeded "${SEEDED_FILE}" file must appear in the plugin's explorer`).toHaveCount(1, { timeout: 30_000 })
   // Click near the row's LEFT edge: hovering reveals an @-reference button at
   // the row's right end, and a center click on a narrow dock lands on it
   // (referencing the file into the composer instead of opening it).
-  await fileRow.click({ position: { x: 8, y: 8 } })
+  await fileRow.click({
+    position: { x: 8, y: 8 },
+  })
   await editorChunk
   await expect(
     pane.locator('.cm-editor').first(),
@@ -705,7 +611,9 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   // against the lazily-loaded editor chunk (the jsdom spec covers the unit
   // level). Mod is Cmd on macOS, Ctrl everywhere else.
   await pane.locator('.cm-content:visible').first().click()
-  await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+f`)
+  await page.keyboard.press(`${process.platform === 'darwin'
+    ? 'Meta'
+    : 'Control'}+f`)
   const searchPanel = pane.locator('.cm-panels-top .cm-search')
   await expect(
     searchPanel,
@@ -721,13 +629,15 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   // explorer and require the full round-trip: chunk fetch + sanitized SVG
   // diagram in the preview.
   const mermaidChunk = page.waitForResponse(
-    (response) => response.url().includes('/sidebar/bundle/mermaid.js'),
+    response => response.url().includes('/sidebar/bundle/mermaid.js'),
     { timeout: 30_000 },
   )
   await pane.getByRole('tab', { name: /Files|文件/ }).first().click()
   const mdRow = pane.locator(`[role="button"][title$="${SEEDED_MD_FILE}"]:visible`)
   await expect(mdRow, `the seeded "${SEEDED_MD_FILE}" file must appear in the plugin's explorer`).toHaveCount(1, { timeout: 30_000 })
-  await mdRow.click({ position: { x: 8, y: 8 } })
+  await mdRow.click({
+    position: { x: 8, y: 8 },
+  })
   // The editor tab keeps its CodeMirror host mounted and hides it in preview
   // mode; whether CodeMirror has virtualized the document's last line by now is
   // a matter of when its hidden view was measured, so the matching element is
@@ -768,24 +678,47 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
     const viewport = document.querySelector<HTMLElement>('[data-mermaid-viewport]')
     const stage = viewport?.parentElement ?? null
     const svg = viewport?.querySelector('svg') ?? null
-    const box = (element: Element | null): { width: number; height: number } => {
+    const box = (element: Element | null): { width: number, height: number } => {
       const rect = element?.getBoundingClientRect()
-      return { width: Math.round(rect?.width ?? 0), height: Math.round(rect?.height ?? 0) }
+      return {
+        width: Math.round(rect?.width ?? 0),
+        height: Math.round(rect?.height ?? 0),
+      }
     }
     const scaleOf = (element: Element | null): number => {
-      const matrix = /matrix\(([-\d.]+)/.exec(element === null ? '' : getComputedStyle(element).transform)
-      return matrix === null ? 1 : Number(matrix[1])
+      const matrix = /matrix\(([-\d.]+)/.exec(element === null
+        ? ''
+        : getComputedStyle(element).transform)
+      return matrix === null
+        ? 1
+        : Number(matrix[1])
     }
     const before = {
-      stage: box(stage), viewport: box(viewport), svg: box(svg), scale: scaleOf(svg),
-      stageBackground: stage === null ? '' : getComputedStyle(stage).backgroundColor,
-      svgBackground: svg === null ? '' : getComputedStyle(svg).backgroundColor,
-      svgPadding: svg === null ? '' : getComputedStyle(svg).padding,
+      stage: box(stage),
+      viewport: box(viewport),
+      svg: box(svg),
+      scale: scaleOf(svg),
+      stageBackground: stage === null
+        ? ''
+        : getComputedStyle(stage).backgroundColor,
+      svgBackground: svg === null
+        ? ''
+        : getComputedStyle(svg).backgroundColor,
+      svgPadding: svg === null
+        ? ''
+        : getComputedStyle(svg).padding,
     }
-    const zoomIn = [...document.querySelectorAll<HTMLButtonElement>('[data-mermaid-modal] button')]
+    const zoomIn = [
+      ...document.querySelectorAll<HTMLButtonElement>('[data-mermaid-modal] button'),
+    ]
       .find(button => button.textContent === '+')
     for (let step = 0; step < 3; step += 1) zoomIn?.click()
-    const after = { stage: box(stage), viewport: box(viewport), svg: box(svg), scale: scaleOf(svg) }
+    const after = {
+      stage: box(stage),
+      viewport: box(viewport),
+      svg: box(svg),
+      scale: scaleOf(svg),
+    }
     return { before, after }
   })
   expect(
@@ -833,8 +766,12 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
     const region = (element: Element | null): string => element === null
       ? 'missing'
       : getComputedStyle(element).getPropertyValue('-webkit-app-region').trim()
-    const result = { modal: region(modalElement), button: region(modalElement?.querySelector('button') ?? null) }
-    if (previous === undefined) delete document.documentElement.dataset.platform
+    const result = {
+      modal: region(modalElement),
+      button: region(modalElement?.querySelector('button') ?? null),
+    }
+    if (previous === undefined)
+      delete document.documentElement.dataset.platform
     else document.documentElement.dataset.platform = previous
     return result
   })
@@ -852,15 +789,15 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   // Play the band and measure the real layout.
   const toolbar = page.locator('[data-mermaid-modal] [data-mermaid-toolbar]')
   const toolbarTop = async (): Promise<number> => await toolbar.evaluate(
-    (element) => Math.round(element.getBoundingClientRect().top),
+    element => Math.round(element.getBoundingClientRect().top),
   )
   expect(await toolbarTop(), 'with no band the toolbar keeps its 16px inset').toBe(16)
   await page.evaluate(() => {
-    ;(window as unknown as { __setTitlebarBand(h: number): void }).__setTitlebarBand(36)
+    ;(window as unknown as { __setTitlebarBand: (h: number) => void }).__setTitlebarBand(36)
   })
   await expect.poll(toolbarTop, 'a 36px band must push the toolbar clear of it').toBe(52)
   await page.evaluate(() => {
-    ;(window as unknown as { __setTitlebarBand(h: number): void }).__setTitlebarBand(0)
+    ;(window as unknown as { __setTitlebarBand: (h: number) => void }).__setTitlebarBand(0)
   })
   await expect.poll(toolbarTop, 'shrinking the band must pull the toolbar back').toBe(16)
   await page.keyboard.press('Escape')
@@ -908,10 +845,12 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   // A selection chip's `ref` is a fenced block, not a path: the host must not
   // mark it openable, or a click would hand that block to the file opener.
   await expect(chip, 'a selection chip must not advertise itself as openable')
-    .not.toHaveClass(/openable/u)
+    .not
+    .toHaveClass(/openable/u)
   const composerText = await composer.innerText()
   expect(composerText, 'the draft must not carry the quoted body the chip replaced')
-    .not.toContain('```')
+    .not
+    .toContain('```')
   // The chip must not fuse with the word typed before it. The exact separator
   // is the composer's business (Lexical may render it as a line break rather
   // than a space), so assert the boundary, not the character.
@@ -931,7 +870,9 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
     readmeRow,
     `the seeded "${SEEDED_README_FILE}" file must appear in the plugin's explorer`,
   ).toHaveCount(1, { timeout: 30_000 })
-  await readmeRow.click({ position: { x: 8, y: 8 } })
+  await readmeRow.click({
+    position: { x: 8, y: 8 },
+  })
   await expect(
     pane.locator('[data-dsh-html-segment] img[src*="img.shields.io"]'),
     'the badge-wall div must render its image as a real element',
@@ -945,7 +886,7 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
     const image = localImages.nth(index)
     await image.scrollIntoViewIfNeeded()
     await expect.poll(
-      () => image.evaluate((node) => (node as HTMLImageElement).naturalWidth),
+      () => image.evaluate(node => (node as HTMLImageElement).naturalWidth),
       { message: 'each local markdown image (relative and file: URL) must decode in the real browser' },
     ).toBeGreaterThan(0)
   }
@@ -953,7 +894,7 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
   await expect(dataImage, 'a markdown data:image must render as an <img>').toHaveCount(1, { timeout: 30_000 })
   await dataImage.scrollIntoViewIfNeeded()
   await expect.poll(
-    () => dataImage.evaluate((image) => (image as HTMLImageElement).naturalWidth),
+    () => dataImage.evaluate(image => (image as HTMLImageElement).naturalWidth),
     { message: 'the data:image markdown image must decode' },
   ).toBeGreaterThan(0)
   await expect(
@@ -1018,7 +959,7 @@ test('plugin mounts into the DSH shell and survives a built-in tab sweep', async
 
   // The plugin's own console prefix must never appear in errors, and no
   // unhandled rejection may escape the sweep.
-  const pluginErrors = consoleErrors.filter((text) => /dsh-better-sidebar|Unhandled/.test(text))
+  const pluginErrors = consoleErrors.filter(text => /dsh-better-sidebar|Unhandled/.test(text))
   expect(pluginErrors, 'plugin-prefixed or unhandled console errors during the sweep').toEqual([])
   expect(pageErrors, 'pageerrors during the sweep').toEqual([])
 
@@ -1036,13 +977,14 @@ test('the bottom workbench opens the plugin terminal (#774) without shadowing th
   //    plugin must not be shadowing the host again (AGENTS §2).
   const pageErrors: string[] = []
   const consoleErrors: string[] = []
-  page.on('pageerror', (error) => pageErrors.push(String(error)))
+  page.on('pageerror', error => pageErrors.push(String(error)))
   page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text())
+    if (message.type() === 'error')
+      consoleErrors.push(message.text())
   })
 
   const terminalChunk = page.waitForResponse(
-    (response) => response.url().includes('/sidebar/bundle/terminal.js'),
+    response => response.url().includes('/sidebar/bundle/terminal.js'),
     { timeout: 120_000 },
   )
   await page.goto(PAGE_URL, { waitUntil: 'domcontentloaded' })
@@ -1085,7 +1027,8 @@ test('the bottom workbench opens the plugin terminal (#774) without shadowing th
   ).toBeVisible({ timeout: 30_000 })
   const bottomExpand = page.locator('[data-dsh-bottom-toggle]:visible').first()
   await expect(bottomExpand).toBeAttached({ timeout: 60_000 })
-  if ((await bottomExpand.getAttribute('data-active')) !== 'true') await bottomExpand.click()
+  if ((await bottomExpand.getAttribute('data-active')) !== 'true')
+    await bottomExpand.click()
   await expect(bottomExpand, 'the workbench must end up expanded').toHaveAttribute('data-active', 'true', { timeout: 30_000 })
   // The layout push is the expanded state's own observable: it is 0 while the
   // workbench is closed (`bottomPushHeight`), so this also proves the panel is
@@ -1125,7 +1068,8 @@ test('the bottom workbench opens the plugin terminal (#774) without shadowing th
   // (failed/disconnected), which the status line reports rather than crashes.
   await expect
     .poll(async () => terminal.getAttribute('data-terminal-state'), { timeout: 60_000 })
-    .not.toBe('unavailable')
+    .not
+    .toBe('unavailable')
   expect(
     await terminal.getAttribute('data-terminal-state'),
     'the terminal must not wedge in a pending phase',
@@ -1150,7 +1094,7 @@ test('the bottom workbench opens the plugin terminal (#774) without shadowing th
 
   expect(pageErrors, 'pageerrors during the terminal open').toEqual([])
   expect(
-    consoleErrors.filter((text) => /dsh-better-sidebar|Unhandled/.test(text)),
+    consoleErrors.filter(text => /dsh-better-sidebar|Unhandled/.test(text)),
     'plugin-prefixed or unhandled console errors during the terminal open',
   ).toEqual([])
   await page.screenshot({ path: 'test-results/mount-terminal.png' })
@@ -1182,7 +1126,8 @@ test('a shell-stamped render URL mounts normally; plugin chrome carries the stab
   // (the bundler minifies the property's whitespace, so match loosely).
   const hasNoDragRule = await page.evaluate(() => {
     for (const tag of document.querySelectorAll('style')) {
-      if (tag.textContent !== null && /-webkit-app-region:\s*no-drag/.test(tag.textContent)) return true
+      if (tag.textContent !== null && /-webkit-app-region:\s*no-drag/.test(tag.textContent))
+        return true
     }
     return false
   })
@@ -1225,11 +1170,17 @@ test('a shell-stamped render URL mounts normally; plugin chrome carries the stab
     const read = (element: Element | null): string => element === null
       ? 'missing'
       : getComputedStyle(element).getPropertyValue('-webkit-app-region').trim()
-    const result = { strip: read(strip), host: read(host), layer: read(layer), layerChild: read(probe) }
+    const result = {
+      strip: read(strip),
+      host: read(host),
+      layer: read(layer),
+      layerChild: read(probe),
+    }
     probe.remove()
     strip.remove()
     style.remove()
-    if (previous === undefined) delete document.documentElement.dataset.platform
+    if (previous === undefined)
+      delete document.documentElement.dataset.platform
     else document.documentElement.dataset.platform = previous
     return result
   })
@@ -1248,7 +1199,9 @@ test('the custom-CSS escape hatch injects the user stylesheet live', async ({ pa
   // The one setting the removed scheme row really owned: user-space CSS. It
   // has no scheme gate any more — a non-empty customCss is always applied.
   const update = await api.post(sidebarApi('settings.update'), {
-    data: { patch: { customCss: 'html { --dsh-e2e-marker: 1; }' } },
+    data: {
+      patch: { customCss: 'html { --dsh-e2e-marker: 1; }' },
+    },
   })
   expect(update.ok(), `settings.update: ${update.status()}`).toBe(true)
   try {
@@ -1258,8 +1211,13 @@ test('the custom-CSS escape hatch injects the user stylesheet live', async ({ pa
     // The injected CSS is live (a custom property the page can read back).
     const marker = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--dsh-e2e-marker').trim())
     expect(marker).toBe('1')
-  } finally {
-    await api.post(sidebarApi('settings.update'), { data: { patch: { customCss: '' } } })
+  }
+  finally {
+    await api.post(sidebarApi('settings.update'), {
+      data: {
+        patch: { customCss: '' },
+      },
+    })
   }
 })
 
@@ -1276,7 +1234,7 @@ test('the custom-CSS escape hatch injects the user stylesheet live', async ({ pa
  */
 test('the explorer @-reference button keeps earlier chips (no whole-draft rewrite)', async ({ page }) => {
   const pageErrors: string[] = []
-  page.on('pageerror', (error) => pageErrors.push(String(error)))
+  page.on('pageerror', error => pageErrors.push(String(error)))
 
   // One workspace directory for the folder-reference half of this test; it is
   // created before the page loads so the tree's first listing already has it.
@@ -1384,7 +1342,9 @@ test('the explorer @-reference button keeps earlier chips (no whole-draft rewrit
   // included) and leave every chip alone.
   const mdRow = pane.locator(`[role="button"][title$="${SEEDED_MD_FILE}"]:visible`)
   await expect(mdRow).toHaveCount(1, { timeout: 30_000 })
-  await mdRow.click({ position: { x: 8, y: 8 } }) // open the file (not the @ action)
+  await mdRow.click({
+    position: { x: 8, y: 8 },
+  }) // open the file (not the @ action)
   // Same hidden-CodeMirror copy as above: the preview is the visible one.
   await expect(
     pane.getByText('tail text').filter({ visible: true }),
@@ -1429,7 +1389,6 @@ test('the explorer @-reference button keeps earlier chips (no whole-draft rewrit
 
   expect(pageErrors, 'no page error while inserting references').toEqual([])
 })
-
 
 test('the Plugins page can serve the shipped detail document image', async ({ page }) => {
   // The Plugins page resolves locale meta.detail through the host's

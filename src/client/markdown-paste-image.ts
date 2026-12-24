@@ -8,8 +8,8 @@
 
 import { EditorView } from '@codemirror/view'
 import type { Extension } from '@codemirror/state'
-import { parseMarkdownImageDir } from '../prefs-shared.ts'
-import type { SessionScope } from './api.ts'
+import { parseMarkdownImageDir } from '../shared/prefs-shared.ts'
+import type { SessionScope } from './shell/api.ts'
 
 const MIME_TO_EXT: Record<string, string> = {
   'image/png': 'png',

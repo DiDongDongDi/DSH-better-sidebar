@@ -14,7 +14,7 @@
  * because events from the hidden stretch were delivered to nobody.
  */
 import { useEffect, useRef } from 'react'
-import { hostWebSocketUrl } from './host-route-url.ts'
+import { hostWebSocketUrl } from './shell/host-route-url.ts'
 
 /** One server frame: a stale directory, a watch verdict, or a refusal. */
 interface FsWatchFrame {
