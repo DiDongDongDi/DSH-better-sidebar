@@ -53,7 +53,7 @@ import type { ClueSelectionActionTarget } from './clues/selection-actions.tsx'
 import { clearRetargetedPath, closePathTabs, consumeRetargetedPath, pathTabKey, retargetPathTabs } from './tree-mutations.ts'
 import type { EditorToolbarControls, EditorToolbarState, FileViewerDescriptor, TabActionDescriptor } from './service.ts'
 import { firstLeaf, insertLeafAt, leafWithTab, mintTabId, type SidebarStore, type SidebarTab } from './state.ts'
-import { LoadingIndicator, Tabs } from './ui/index.ts'
+import { LoadingIndicator, Notice, Tabs } from './ui/index.ts'
 import css from './sidebar.module.css'
 
 /**
@@ -482,8 +482,23 @@ export function EditorHost(props: {
   // Tree mutations reconcile the OPEN tabs (both split trees, the bottom
   // panel, free windows): a rename retargets its tab to the new path; a
   // delete closes tabs at or under the removed path. See tree-mutations.ts.
+  const [renameError, setRenameError] = useState<string | null>(null)
+  useEffect(() => { setRenameError(null) }, [path])
   const onPathRenamed = (oldPath: string, newPath: string): void => {
     retargetPathTabs(ctx, store, oldPath, newPath)
+  }
+  const onRenameCurrentFile = async (newName: string): Promise<boolean> => {
+    if (path === '' || isDir) return false
+    setRenameError(null)
+    try {
+      const renamed = await api.fsRename(scope, path, newName)
+      onPathRenamed(path, renamed.path)
+      window.dispatchEvent(new Event('dsh-sidebar:refresh-files'))
+      return true
+    } catch (failure: unknown) {
+      setRenameError(failure instanceof Error ? failure.message : String(failure))
+      return false
+    }
   }
   const onPathDeleted = (path: string): void => {
     closePathTabs(ctx, store, path, t('closeUnsavedConfirm'))
@@ -993,7 +1008,14 @@ export function EditorHost(props: {
   return (
     <div className={css.editor} data-sidebar-surface="editor">
       <div className={css.editorHeader}>
-        <EditorPathInput key={path} path={path} cwd={scope.cwd} onOpen={openFile} />
+        <EditorPathInput
+          key={path}
+          path={path}
+          cwd={scope.cwd}
+          onOpen={openFile}
+          onRename={!isDir ? onRenameCurrentFile : undefined}
+          onClearError={() => { setRenameError(null) }}
+        />
         {toolbar?.modes === true && (
           <Tabs
             className={css.editorModeToggle}
@@ -1080,6 +1102,9 @@ export function EditorHost(props: {
           )
         })}
       </div>
+      {renameError !== null && (
+        <Notice kind="error" role="alert">{renameError}</Notice>
+      )}
       <div className={css.editorBody}>
         <div className={css.editorMain}>
           {diskChanged && (
@@ -1215,26 +1240,54 @@ export function EditorHost(props: {
   )
 }
 
+function splitDirAndBase(filePath: string): { dir: string; base: string } {
+  const slash = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'))
+  if (slash < 0) return { dir: '', base: filePath }
+  return { dir: filePath.slice(0, slash), base: filePath.slice(slash + 1) }
+}
+
 /**
  * The header's path input: shows the current file relative to the session
- * cwd (absolute when outside it). Enter resolves the typed path (relative
- * input joins onto the cwd — the same resolution `openSidebarFile` uses)
- * and opens it through the parent's mode-aware open (in-place switch or a
- * per-path dedupe tab); Escape/blur restores the current value. The parent
- * keys it by `path` so an in-place switch remounts and reseeds the draft.
+ * cwd (absolute when outside it).
+ * - Editing ONLY the base name in the same directory and pressing Enter
+ *   renames the current file in place via `onRename`.
+ * - Typing a path in a different directory resolves and opens it through
+ *   `onOpen`.
+ * - Escape/blur restores the current value.
  */
-function EditorPathInput(props: { path: string; cwd: string | undefined; onOpen: (path: string) => void }) {
-  const { path, cwd, onOpen } = props
+function EditorPathInput(props: {
+  path: string
+  cwd: string | undefined
+  onOpen: (path: string) => void
+  onRename?: (newName: string) => Promise<boolean>
+  onClearError?: () => void
+}) {
+  const { path, cwd, onOpen, onRename, onClearError } = props
   const display = path === '' ? '' : relativeTo(cwd ?? '', path)
   const [value, setValue] = useState(display)
+  const [renaming, setRenaming] = useState(false)
 
   const commit = (): void => {
+    if (renaming) return
     const input = value.trim()
     if (input === '' || input === display) {
       setValue(display)
       return
     }
-    onOpen(resolveSidebarPath(cwd, input))
+    const resolved = resolveSidebarPath(cwd, input)
+    if (path !== '' && onRename !== undefined) {
+      const currentParts = splitDirAndBase(path)
+      const nextParts = splitDirAndBase(resolved)
+      if (currentParts.dir === nextParts.dir && nextParts.base !== '' && nextParts.base !== currentParts.base) {
+        setRenaming(true)
+        void onRename(nextParts.base).then((ok) => {
+          setRenaming(false)
+          if (!ok) setValue(display)
+        })
+        return
+      }
+    }
+    onOpen(resolved)
     // Split mode: the open lands in a NEW/deduped editor tab — THIS tab's
     // path stays, so the input falls back to its own display value. (Merged
     // mode remounts this input on the new path; the reset is harmless.)
@@ -1248,16 +1301,23 @@ function EditorPathInput(props: { path: string; cwd: string | undefined; onOpen:
       placeholder={t('editorPathPlaceholder')}
       title={path}
       spellCheck={false}
-      onChange={(event) => { setValue(event.target.value) }}
+      disabled={renaming}
+      onChange={(event) => {
+        setValue(event.target.value)
+        onClearError?.()
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
           event.preventDefault()
           commit()
         } else if (event.key === 'Escape') {
           setValue(display)
+          onClearError?.()
         }
       }}
-      onBlur={() => { setValue(display) }}
+      onBlur={() => {
+        if (!renaming) setValue(display)
+      }}
     />
   )
 }
