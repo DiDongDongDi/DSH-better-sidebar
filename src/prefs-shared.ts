@@ -121,6 +121,13 @@ export interface SidebarPrefs {
    */
   markdownImageDir: string
   /**
+   * Directory where newly created Markdown notes are saved.
+   * A relative value joins the session project root (the default `NEW_NOTES`
+   * is `<project>/NEW_NOTES`). An absolute path, or a `~/...` home path, is
+   * the directory itself. Empty and malformed values fall back to `NEW_NOTES`.
+   */
+  markdownNewNoteDir: string
+  /**
    * Whether the HTML previewer drops its sandboxed iframe. Sandbox ON (the
    * default) renders previewed HTML in an opaque-origin iframe that cannot
    * touch the GUI; turning it OFF runs the previewed page with the GUI's
@@ -376,6 +383,25 @@ export function parseMarkdownImageDir(value: unknown): string {
   return trimmed.replace(/[\\/]+$/, '')
 }
 
+/**
+ * Default directory for newly created Markdown notes, relative to the project
+ * root (`<project>/NEW_NOTES`).
+ */
+export const MARKDOWN_NEW_NOTE_DIR_DEFAULT = 'NEW_NOTES'
+
+/**
+ * Normalize a stored `markdownNewNoteDir` preference. Empty, non-string,
+ * newline, or URL values fall back to {@link MARKDOWN_NEW_NOTE_DIR_DEFAULT}.
+ */
+export function parseMarkdownNewNoteDir(value: unknown): string {
+  if (typeof value !== 'string') return MARKDOWN_NEW_NOTE_DIR_DEFAULT
+  const trimmed = value.trim()
+  if (trimmed === '' || trimmed.includes('\0') || /[\r\n]/.test(trimmed)) return MARKDOWN_NEW_NOTE_DIR_DEFAULT
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !/^[A-Za-z]:[\\/]/.test(trimmed)) return MARKDOWN_NEW_NOTE_DIR_DEFAULT
+  if (trimmed === '/' || trimmed === '\\' || /^[A-Za-z]:[\\/]$/.test(trimmed)) return trimmed
+  return trimmed.replace(/[\\/]+$/, '')
+}
+
 /** Fallback prefs used whenever the settings document is unreachable or malformed. */
 export const SIDEBAR_PREFS_DEFAULTS: SidebarPrefs = {
   autoOpenSubagent: true,
@@ -396,6 +422,7 @@ export const SIDEBAR_PREFS_DEFAULTS: SidebarPrefs = {
   explorerExclude: [...EXPLORER_EXCLUDE_DEFAULTS],
   customCss: '',
   markdownImageDir: MARKDOWN_IMAGE_DIR_DEFAULT,
+  markdownNewNoteDir: MARKDOWN_NEW_NOTE_DIR_DEFAULT,
   htmlViewerNoSandbox: false,
   htmlViewerDefaultUnsafe: false,
   clueSourcesEnabled: {},

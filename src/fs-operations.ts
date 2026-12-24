@@ -471,10 +471,12 @@ function assertCreatableFileName(name: string): void {
 export interface WorkspaceCreateFileInput {
   /** The session workspace root (the base of session-relative targets). */
   cwd: string
-  /** Absolute path of the PARENT row as the tree displays it (a directory). */
+  /** Parent directory path (absolute, session-relative, or `~`-relative when `ensureDir` is true). */
   path: string
   /** The new file's base name (single segment — creating never nests). */
   name: string
+  /** When true, create the parent directory recursively if it does not yet exist. */
+  ensureDir?: boolean
 }
 
 /**
@@ -491,9 +493,19 @@ export interface WorkspaceCreateFileInput {
  * failures.
  */
 export async function createWorkspaceFile(input: WorkspaceCreateFileInput): Promise<{ path: string }> {
-  const { cwd, path, name } = input
+  const { cwd, path, name, ensureDir } = input
   assertCreatableFileName(name)
-  const { absolute } = await resolveEntry(cwd, path)
+  let absolute: string
+  if (ensureDir === true) {
+    absolute = resolveTarget(cwd, path)
+    try {
+      await mkdir(absolute, { recursive: true })
+    } catch (error) {
+      throw new SidebarError('fs-error', `cannot create directory "${path}": ${error instanceof Error ? error.message : String(error)}`, 400)
+    }
+  } else {
+    ({ absolute } = await resolveEntry(cwd, path))
+  }
   const destination = resolveTarget(cwd, join(absolute, name))
   if (await pathExists(destination)) {
     throw new SidebarError('fs-error', `"${name}" already exists`, 409)
@@ -508,6 +520,7 @@ export async function createWorkspaceFile(input: WorkspaceCreateFileInput): Prom
   }
   // The PARENT level gained a row; the new file is a leaf.
   invalidateDirectoryCache(absolute)
+  if (ensureDir === true) invalidateDirectoryCache(dirname(absolute))
   return { path: destination }
 }
 

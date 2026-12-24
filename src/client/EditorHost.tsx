@@ -322,6 +322,10 @@ export function EditorHost(props: {
     useCallback((callback: () => void) => store.subscribe(callback), [store]),
     useCallback(() => store.getSnapshot().prefs.explorerExclude, [store]),
   )
+  const markdownNewNoteDir = useSyncExternalStore(
+    useCallback((callback: () => void) => store.subscribe(callback), [store]),
+    useCallback(() => store.getSnapshot().prefs.markdownNewNoteDir, [store]),
+  )
   const excludeSaveQueueRef = useRef<Promise<void>>(Promise.resolve())
   const onChangeExclude = useCallback((next: string[]) => {
     const prev = store.getPrefs()
@@ -940,6 +944,7 @@ export function EditorHost(props: {
           onPathDeleted={onPathDeleted}
           exclude={exclude}
           onChangeExclude={onChangeExclude}
+          markdownNewNoteDir={markdownNewNoteDir}
           service={ctx.get('betterSidebar')}
         />
       </div>
@@ -1200,6 +1205,7 @@ export function EditorHost(props: {
               onPathDeleted={onPathDeleted}
               exclude={exclude}
               onChangeExclude={onChangeExclude}
+              markdownNewNoteDir={markdownNewNoteDir}
               service={ctx.get('betterSidebar')}
             />
           </div>

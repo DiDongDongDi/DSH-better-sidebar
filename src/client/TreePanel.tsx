@@ -85,6 +85,8 @@ export function TreePanel(props: {
   exclude?: readonly string[]
   /** Persist an updated explorerExclude pattern list from the quick panel. */
   onChangeExclude?: (next: string[]) => void
+  /** Target directory for newly created Markdown notes (default `NEW_NOTES`). */
+  markdownNewNoteDir?: string
   /** A tree rename landed (passed through to FileTree for tab retargeting). */
   onPathRenamed?: (oldPath: string, newPath: string) => void
   /** A tree delete landed (passed through to FileTree for tab closing). */
@@ -101,7 +103,7 @@ export function TreePanel(props: {
   const {
     sessionId, cwd, expanded, revealed, onToggle, onOpenFile, onOpenFileNewTab, onOpenFileSide,
     openInApp, openWithTargets, openWithPinned, openWithSsh, onOpenWith, onToggleOpenWithPin,
-    openWithShowPluginTargets, exclude, onChangeExclude,
+    openWithShowPluginTargets, exclude, onChangeExclude, markdownNewNoteDir,
     onReferenceFile, onPathRenamed, onPathDeleted, visible, full, service,
   } = props
   const [query, setQuery] = useState('')
@@ -110,6 +112,10 @@ export function TreePanel(props: {
   const [refreshTick, setRefreshTick] = useState(0)
   const [excludeOpen, setExcludeOpen] = useState(false)
   const [excludeDraft, setExcludeDraft] = useState('')
+  const [newNoteOpen, setNewNoteOpen] = useState(false)
+  const [newNoteDraft, setNewNoteDraft] = useState('')
+  const [newNoteBusy, setNewNoteBusy] = useState(false)
+  const [newNoteError, setNewNoteError] = useState<string | null>(null)
   const [favoritesOpen, setFavoritesOpen] = useState(false)
   const favoritePaths = useFavoriteFiles()
   /**
@@ -288,6 +294,46 @@ export function TreePanel(props: {
     onChangeExclude?.([...excludePatterns, next])
   }
 
+  const newNoteDir = (markdownNewNoteDir ?? 'NEW_NOTES').trim() || 'NEW_NOTES'
+  const newNoteInputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (newNoteOpen) {
+      window.setTimeout(() => { newNoteInputRef.current?.focus() }, 0)
+    }
+  }, [newNoteOpen])
+
+  const defaultMarkdownName = (): string => {
+    const now = new Date()
+    const pad = (n: number): string => String(n).padStart(2, '0')
+    return `note-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.md`
+  }
+
+  const commitCreateMarkdown = (): void => {
+    if (newNoteBusy) return
+    const raw = newNoteDraft.trim()
+    const fileName = raw === ''
+      ? defaultMarkdownName()
+      : /\.(?:md|markdown)$/i.test(raw) ? raw : `${raw}.md`
+    setNewNoteBusy(true)
+    setNewNoteError(null)
+    void api.fsCreateFile({ sessionId, cwd }, newNoteDir, fileName, true).then((created) => {
+      setNewNoteBusy(false)
+      setNewNoteOpen(false)
+      setNewNoteDraft('')
+      setNewNoteError(null)
+      setRefreshTick(tick => tick + 1)
+      if (cwd !== undefined && isWithinWorkspace(cwd, created.path)) {
+        for (const dir of ancestorDirs(cwd, [created.path])) {
+          if (!expanded.includes(dir)) onToggle(dir)
+        }
+      }
+      onOpenFile(created.path)
+    }).catch((failure: unknown) => {
+      setNewNoteBusy(false)
+      setNewNoteError(failure instanceof Error ? failure.message : String(failure))
+    })
+  }
+
   return (
     <div className={clsx(css.editorTreePanel, full === true && css.editorTreePanelFull)} data-sidebar-surface="files">
       <div className={css.editorTreeSearch}>
@@ -301,6 +347,31 @@ export function TreePanel(props: {
           onChange={(event) => { setQuery(event.target.value) }}
         />
         <div className={css.editorTreeActions}>
+          <IconButton
+            label={t('newMarkdownFile')}
+            aria-expanded={newNoteOpen}
+            active={newNoteOpen}
+            icon={(
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M4 2.25h5.25L12.5 5.5v8.25a.75.75 0 0 1-.75.75H4.75a.75.75 0 0 1-.75-.75V3a.75.75 0 0 1 .75-.75Z"
+                  stroke="currentColor"
+                  strokeWidth="1.25"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M8.25 7v4M6.25 9h4"
+                  stroke="currentColor"
+                  strokeWidth="1.25"
+                  strokeLinecap="round"
+                />
+              </svg>
+            )}
+            onClick={() => {
+              setNewNoteError(null)
+              setNewNoteOpen(open => !open)
+            }}
+          />
           <IconButton
             label={t('favoriteFiles')}
             aria-expanded={favoritesOpen}
@@ -412,6 +483,45 @@ export function TreePanel(props: {
           }}
         />
       </div>
+      {newNoteOpen && (
+        <div className={css.editorExcludePanel} data-testid="new-markdown-panel">
+          <div className={css.editorExcludeHeader}>
+            <span className={css.editorExcludeTitle}>{t('newMarkdownFile')} ({newNoteDir})</span>
+          </div>
+          <div className={css.editorExcludeAdd}>
+            <TextInput
+              ref={newNoteInputRef}
+              type="text"
+              className={css.editorExcludeInput}
+              value={newNoteDraft}
+              placeholder={t('newMarkdownPlaceholder')}
+              aria-label={t('newMarkdownFile')}
+              spellCheck={false}
+              disabled={newNoteBusy}
+              onChange={(event) => {
+                setNewNoteDraft(event.currentTarget.value)
+                if (newNoteError !== null) setNewNoteError(null)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  commitCreateMarkdown()
+                } else if (event.key === 'Escape') {
+                  event.preventDefault()
+                  setNewNoteOpen(false)
+                  setNewNoteError(null)
+                }
+              }}
+            />
+            <ActionButton disabled={newNoteBusy} onClick={commitCreateMarkdown}>
+              {t('newMarkdownCreate')}
+            </ActionButton>
+          </div>
+          {newNoteError !== null && (
+            <Notice kind="error" role="alert">{newNoteError}</Notice>
+          )}
+        </div>
+      )}
       {excludeOpen && onChangeExclude !== undefined && (
         <div className={css.editorExcludePanel} data-testid="explorer-exclude-panel">
           <div className={css.editorExcludeHeader}>

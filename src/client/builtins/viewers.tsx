@@ -68,6 +68,12 @@ export function builtinViewers(): readonly FileViewerDescriptor[] {
           title: () => t('settingsMarkdownImageDirTitle'),
           desc: () => t('settingsMarkdownImageDirDesc'),
           placeholder: 'images',
+        }, {
+          key: 'markdownNewNoteDir',
+          type: 'text',
+          title: () => t('settingsMarkdownNewNoteDirTitle'),
+          desc: () => t('settingsMarkdownNewNoteDirDesc'),
+          placeholder: 'NEW_NOTES',
         }],
       },
       component: (props) => <LazyTextEditor {...props} />,

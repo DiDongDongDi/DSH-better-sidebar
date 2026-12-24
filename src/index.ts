@@ -765,10 +765,12 @@ function buildApi(
     // owns both), and a destination that is never truncated.
     'fs.createFile': async (payload) => {
       const { cwd } = await cwdOf(payload)
+      const record = payload as { ensureDir?: unknown }
       return createWorkspaceFile({
         cwd,
         path: requireString(payload, 'path'),
         name: requireString(payload, 'name'),
+        ensureDir: record.ensureDir === true,
       })
     },
     // The tree row's delete (permanent — the host has no trash): recursive

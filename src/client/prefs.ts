@@ -27,6 +27,7 @@ import {
   isClueSourceMentionEnabled,
   parseClueWindowSurface,
   parseMarkdownImageDir,
+  parseMarkdownNewNoteDir,
   parseSidechatEngine,
   parseSidechatSubmitKey,
   parseSidechatTabsMode,
@@ -115,6 +116,7 @@ export function parsePrefs(value: unknown): SidebarPrefs {
       ? record.customCss
       : SIDEBAR_PREFS_DEFAULTS.customCss,
     markdownImageDir: parseMarkdownImageDir(record.markdownImageDir),
+    markdownNewNoteDir: parseMarkdownNewNoteDir(record.markdownNewNoteDir),
     htmlViewerNoSandbox: typeof record.htmlViewerNoSandbox === 'boolean'
       ? record.htmlViewerNoSandbox
       : SIDEBAR_PREFS_DEFAULTS.htmlViewerNoSandbox,

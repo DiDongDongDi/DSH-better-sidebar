@@ -497,8 +497,8 @@ export const api = {
   /** Create one EMPTY file row inside `path` (single-segment name; the server
    *  refuses existing destinations — without truncating them — plus the
    *  characters and Windows device names a file name may not use). */
-  fsCreateFile: (scope: SessionScope, path: string, name: string) =>
-    call<{ path: string }>('fs.createFile', scopePayload(scope, { path, name })),
+  fsCreateFile: (scope: SessionScope, path: string, name: string, ensureDir?: boolean) =>
+    call<{ path: string }>('fs.createFile', scopePayload(scope, ensureDir === true ? { path, name, ensureDir: true } : { path, name })),
   /** Upload one file's raw bytes into `dir` (keeps the folder tree via
    *  `relativePath`); the host streams it under the session workspace. */
   uploadFile: (scope: SessionScope, dir: string, relativePath: string, body: Blob, signal?: AbortSignal) =>
