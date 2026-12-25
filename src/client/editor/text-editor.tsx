@@ -665,8 +665,8 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
         gitComp.of(gitGutterEnabled ? gitHost : null),
         lineNumbers(),
         history(),
-        EditorState.tabSize.of(2),
-        indentUnit.of('  '),
+        EditorState.tabSize.of(markdown ? 4 : 2),
+        indentUnit.of(markdown ? '    ' : '  '),
         CodeMirrorView.contentAttributes.of({ spellcheck: 'false' }),
         cmSurfaceTheme,
         // The landing flash's range field and its per-line decorations

@@ -15,8 +15,8 @@
 import { EditorSelection, EditorState, type ChangeSpec, type TransactionSpec } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 
-/** Matches `EditorState.tabSize` in the file editor. */
-const TAB_COLS = 2
+/** Matches `EditorState.tabSize` in the markdown editor (4 spaces). */
+const TAB_COLS = 4
 
 function ch(text: string, index: number): string {
   return text.charAt(index)

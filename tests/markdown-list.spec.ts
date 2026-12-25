@@ -155,7 +155,7 @@ describe('markdown list indent', () => {
     expect(press(alphaDoc, at(alphaDoc, '   a. '), 1)?.doc).toBe('2. 知识\n      1. 故障处理的知识没有沉淀下来\n')
 
     const plainDoc = '    indented text\n'
-    expect(press(plainDoc, at(plainDoc, '    indented'), -1)?.doc).toBe('  indented text\n')
+    expect(press(plainDoc, at(plainDoc, '    indented'), -1)?.doc).toBe('indented text\n')
     expect(press('plain text\n', 0, -1)).toBeNull()
   })
 })
@@ -217,22 +217,22 @@ describe('markdown list enter', () => {
 })
 
 describe('markdown tab spaces', () => {
-  it('inserts two spaces instead of a literal tab on non-list lines', () => {
+  it('inserts four spaces instead of a literal tab on non-list lines', () => {
     const state = EditorState.create({ doc: 'hello', selection: { anchor: 0 } })
     const spec = markdownTabSpaces(state)
     expect(spec).not.toBeNull()
     const next = state.update(spec!).state
-    expect(next.doc.toString()).toBe('  hello')
+    expect(next.doc.toString()).toBe('    hello')
     expect(next.doc.toString().includes('\t')).toBe(false)
-    expect(next.selection.main.head).toBe(2)
+    expect(next.selection.main.head).toBe(4)
   })
 
-  it('indents every selected line with two spaces for multi-line selections', () => {
+  it('indents every selected line with four spaces for multi-line selections', () => {
     const state = EditorState.create({ doc: 'line1\nline2', selection: { anchor: 0, head: 11 } })
     const spec = markdownTabSpaces(state)
     expect(spec).not.toBeNull()
     const next = state.update(spec!).state
-    expect(next.doc.toString()).toBe('  line1\n  line2')
+    expect(next.doc.toString()).toBe('    line1\n    line2')
   })
 })
 
