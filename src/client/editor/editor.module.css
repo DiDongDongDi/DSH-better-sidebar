@@ -210,10 +210,6 @@
   background: transparent;
 }
 
-.editorCmHidden {
-  display: none;
-}
-
 .editorCm :global(.cm-editor) {
   height: 100%;
 }
@@ -657,6 +653,14 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+/* Preview mode hides the CodeMirror surface behind the rendered markdown.
+   This must outrank `.editorCmWrap` above: as separate single-class rules
+   they have equal specificity, so the later `display: flex` would win and
+   the source would stay visible above the preview. */
+.editorCmWrap.editorCmHidden {
+  display: none;
 }
 
 /* Task checkboxes are drawn disabled by the host renderer. The preview
