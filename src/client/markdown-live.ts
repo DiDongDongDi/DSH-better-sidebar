@@ -1294,9 +1294,9 @@ const liveTheme = EditorView.theme({
     color: 'inherit',
     fontWeight: 'inherit',
   },
-  '&.cm-live .cm-live-quote': {
+  '&.cm-live .cm-line.cm-live-quote': {
     boxShadow: 'inset 3px 0 0 var(--dsw-alias-border-l2)',
-    paddingLeft: '0.7em',
+    paddingLeft: '12px',
   },
   '&.cm-live .cm-live-done': {
     color: 'var(--dsw-alias-label-secondary)',
