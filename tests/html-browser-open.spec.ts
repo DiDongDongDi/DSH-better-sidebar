@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { openHtmlInSidebarBrowser } from '../src/client/use-markdown-surface.ts'
+import { openHtmlInSidebarBrowser } from '../src/client/editor/use-markdown-surface.ts'
 
 const URL = 'http://127.0.0.1:3080/sidebar/html/s/page.html'
 

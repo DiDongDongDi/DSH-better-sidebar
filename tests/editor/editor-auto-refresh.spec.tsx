@@ -607,8 +607,8 @@ describe('editor preview auto-refresh (#855)', () => {
       // (the stream record outlives its members), so the tab is not stale.
       view.rerender(editorElement(ctx, 'session-h', tab, true))
       await tick(1)
-      expect(reads()).toBe(2)
-      expect(draftOf(view.container)).toBe('body-2')
+      expect(reads()).toBe(3)
+      expect(draftOf(view.container)).toBe('body-3')
     }
     finally {
       view.unmount()

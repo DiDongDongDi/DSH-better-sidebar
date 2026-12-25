@@ -277,3 +277,147 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
     animation: none;
   }
 }
+
+/* 右侧栏全屏时底部工作台已收起，空白会话的固定备用开关也一并隐藏，
+   否则面板左缘为 0 会把它钳到左上角 left: 4px、直接压在首个标签页图标上。 */
+body[data-dsh-sidebar-fullscreen] .dockFallback {
+  display: none;
+  pointer-events: none;
+}
+
+/* Right-click fallback when the host image menu service is absent. Sits above
+   the fullscreen image preview (z-index 1000) so a quote from the enlarged
+   picture stays reachable. */
+.imageMarkdownMenu {
+  position: fixed;
+  z-index: 1100;
+  min-width: 160px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base));
+}
+
+.imageMarkdownMenuItem {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xxs-12);
+  text-align: start;
+  cursor: pointer;
+}
+
+.imageMarkdownMenuItem:hover,
+.imageMarkdownMenuItem:focus-visible {
+  background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-interactive-bg-hover));
+}
+
+/* ── Fullscreen image preview (image-preview.ts) ────────────────────────── */
+.imagePreviewOverlay {
+  position: fixed;
+  inset: 0;
+  -webkit-app-region: initial !important;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--dsw-alias-bg-mask-1);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+}
+
+.imagePreviewToolbar {
+  position: absolute;
+  right: 16px;
+  display: flex;
+  gap: 8px;
+  z-index: 10;
+  -webkit-app-region: initial !important;
+}
+
+.imagePreviewButton {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-strong-13);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-app-region: initial !important;
+}
+
+.imagePreviewButton:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.imagePreviewEdit {
+  width: auto;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.imagePreviewStage {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: grab;
+}
+
+.imagePreviewStage:active {
+  cursor: grabbing;
+}
+
+.imagePreviewImage {
+  max-width: 92vw;
+  max-height: 86vh;
+  object-fit: contain;
+  transform-origin: center center;
+  user-select: none;
+  -webkit-user-drag: none;
+  cursor: grab;
+}
+
+.imagePreviewImageSvg {
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 16px;
+  box-sizing: border-box;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+}
+
+.imagePreviewHint {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxxs-11);
+  pointer-events: none;
+}
+
+.imagePreviewError {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 8px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+}

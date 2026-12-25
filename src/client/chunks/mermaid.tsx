@@ -7,4 +7,5 @@
  * Never import this module from the core bundle: it pulls mermaid into the
  * startup path.
  */
+export { renderMermaidDiagram } from '../editor/mermaid-frame.ts'
 export { MermaidMarkdown } from '../editor/mermaid-markdown.tsx'

@@ -14,6 +14,7 @@ import { ClueError } from './clues/error.ts'
 import { installClueActions } from './clues/install-actions.ts'
 import { installClueStack } from './clues/install-stack.ts'
 import { createClueSessionDelivery } from './clues/session-delivery.ts'
+import { createHtmlPreviewServer } from './html-preview-server.ts'
 import { createArchiveTasks } from './host/archive/archive-route.ts'
 import {
   Config,
@@ -141,7 +142,9 @@ export function apply(ctx: Context, config?: SidebarConfig): void {
   // One catalogue cache per mount: the API reads it, teardown clears it.
   const mediaCaches = createMediaCaches()
   ctx.effect(() => () => mediaCaches.catalogue.clear(), 'dsh-better-sidebar: media cache')
-  const api = buildApi(ctx, resolved, settings.getSettings, archiveTasks, mediaCaches)
+  const htmlPreview = createHtmlPreviewServer()
+  ctx.effect(() => () => { void htmlPreview.close() }, 'dsh-better-sidebar: html preview server')
+  const api = buildApi(ctx, resolved, settings.getSettings, archiveTasks, mediaCaches, htmlPreview)
 
   // A clue operation whose target is a side conversation forks through the
   // OFFICIAL plugin's host service (`ctx.sidechat`), then prompts the child

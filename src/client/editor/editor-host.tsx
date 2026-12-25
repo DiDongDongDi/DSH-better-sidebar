@@ -47,11 +47,13 @@ import { api, mediaUrl, SidebarApiError } from '../shell/api.ts'
 import { createFrameBatcher } from '../shell/frame-batcher.ts'
 import { fileOpKey, useFileOpStream } from '../shell/ops-stream.ts'
 import { updatePluginSettings } from '../shell/plugin-settings.ts'
+import { parsePrefs } from '../shell/prefs.ts'
 import { firstLeaf, insertLeafAt, leafWithTab, mintTabId } from '../shell/state.ts'
-import { ActionButton, IconButton, LoadingIndicator, Tabs, TextInput } from '../ui/index.ts'
+import { ActionButton, IconButton, LoadingIndicator, Notice, Tabs, TextInput } from '../ui/index.ts'
+import { diskEventTargetsFile, parentDirectory, useFileDiskWatch } from '../use-file-disk-watch.ts'
 import { BinaryDownload } from './binary-download.tsx'
 import { clearEditorDirty, isEditorDirty, setEditorDirty } from './editor-dirty.ts'
-import { clearDraftBackup } from './editor-draft-backup.ts'
+import { clearDraftBackup, sameDocument } from './editor-draft-backup.ts'
 import { isDirectoryReadError, planFirstMatch, planFsReadOutcome } from './editor-load.ts'
 import css from './editor.module.css'
 import { MarkdownFontStepper } from './markdown-font-stepper.tsx'
@@ -390,6 +392,22 @@ export function EditorHost(props: {
     useCallback((callback: () => void) => store.subscribe(callback), [store]),
     useCallback(() => store.getSnapshot().prefs.explorerExclude, [store]),
   )
+  const markdownNewNoteDir = useSyncExternalStore(
+    useCallback((callback: () => void) => store.subscribe(callback), [store]),
+    useCallback(() => store.getSnapshot().prefs.markdownNewNoteDir, [store]),
+  )
+  const excludeSaveQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const onChangeExclude = useCallback((next: string[]) => {
+    const prev = store.getPrefs()
+    store.setPrefs({ ...prev, explorerExclude: next })
+    excludeSaveQueueRef.current = excludeSaveQueueRef.current.then(async () => {
+      const view = await api.settingsUpdate({ explorerExclude: next })
+      store.setPrefs(parsePrefs(view.value))
+    }).catch((error: unknown) => {
+      console.error('explorerExclude update failed', error)
+      store.setPrefs(prev)
+    })
+  }, [store])
   // The DSH-native "open with" capability (host open-in-app): one adapter per
   // window, shared by every row menu below. The plugin no longer owns a
   // target list, a URL vocabulary or a spawn route — the host reports which
@@ -549,8 +567,25 @@ export function EditorHost(props: {
   // Tree mutations reconcile the OPEN tabs (both split trees, the bottom
   // panel, free windows): a rename retargets its tab to the new path; a
   // delete closes tabs at or under the removed path. See tree-mutations.ts.
+  const [renameError, setRenameError] = useState<string | null>(null)
+  useEffect(() => { setRenameError(null) }, [path])
   const onPathRenamed = (oldPath: string, newPath: string): void => {
     retargetPathTabs(ctx, store, oldPath, newPath)
+  }
+  const onRenameCurrentFile = async (newName: string): Promise<boolean> => {
+    if (path === '' || isDir)
+      return false
+    setRenameError(null)
+    try {
+      const renamed = await api.fsRename(scope, path, newName)
+      onPathRenamed(path, renamed.path)
+      window.dispatchEvent(new Event('dsh-sidebar:refresh-files'))
+      return true
+    }
+    catch (failure: unknown) {
+      setRenameError(failure instanceof Error ? failure.message : String(failure))
+      return false
+    }
   }
   const onPathDeleted = (path: string): void => {
     closePathTabs(ctx, store, path, t('closeUnsavedConfirm'))
@@ -883,6 +918,116 @@ export function EditorHost(props: {
     prevSaveState.current = current
   }, [toolbar?.saveState, toolbar?.mode])
 
+  // Disk sync (VS Code / Cursor): a clean buffer follows the file on disk,
+  // in place, whether the writer was the model, another editor, or a
+  // formatter. A dirty buffer is left untouched and the banner below offers
+  // an explicit reload. Our own save echoes a watch event; ignore that
+  // window so the caret is not rebuilt out from under the keystroke.
+  const pathRef = useRef(path)
+  pathRef.current = path
+  const scopeRef = useRef(scope)
+  scopeRef.current = scope
+  const toolbarRef = useRef(toolbar)
+  toolbarRef.current = toolbar
+  const loadRef = useRef(load)
+  loadRef.current = load
+  const ignoreDiskUntilRef = useRef(0)
+  const adoptGenRef = useRef(0)
+  const [diskChanged, setDiskChanged] = useState(false)
+  useEffect(() => {
+    if (toolbar?.saveState === 'saving' || toolbar?.saveState === 'saved') {
+      ignoreDiskUntilRef.current = Date.now() + 1000
+    }
+  }, [toolbar?.saveState])
+  useEffect(() => { setDiskChanged(false) }, [path])
+
+  const adoptDisk = useCallback((): void => {
+    const filePath = pathRef.current
+    const current = loadRef.current
+    if (filePath === '' || current.status !== 'ready')
+      return
+    const gen = ++adoptGenRef.current
+    void api.fsRead(scopeRef.current, filePath).then((result) => {
+      if (gen !== adoptGenRef.current)
+        return
+      const latest = loadRef.current
+      if (latest.status !== 'ready')
+        return
+      const dirty = toolbarRef.current?.dirty === true
+      if (result.kind !== 'text') {
+        if (dirty) {
+          setDiskChanged(true)
+          return
+        }
+        if (result.mtimeMs !== latest.mtimeMs)
+          setReloadSeq(sequence => sequence + 1)
+        return
+      }
+      const loaded = latest.content
+      const sameText = loaded !== undefined && sameDocument(result.content, loaded)
+      if (sameText && result.mtimeMs === latest.mtimeMs) {
+        setDiskChanged(false)
+        return
+      }
+      if (dirty) {
+        setDiskChanged(true)
+        return
+      }
+      if (sameText) {
+        setLoad(prev => prev.status === 'ready'
+          ? { ...prev, mtimeMs: result.mtimeMs, size: result.size }
+          : prev)
+        setDiskChanged(false)
+        return
+      }
+      if (latest.viewer.id === 'html' && toolbarRef.current?.mode !== 'edit') {
+        setDiskChanged(false)
+        setReloadSeq(sequence => sequence + 1)
+        return
+      }
+      setLoad(prev => prev.status === 'ready'
+        ? { ...prev, content: result.content, size: result.size, mtimeMs: result.mtimeMs }
+        : prev)
+      setDiskChanged(false)
+    }).catch(() => {
+      // A vanished file surfaces on the next explicit reload. A watch burst
+      // must not replace the open buffer with an error row.
+    })
+  }, [])
+
+  const reloadFromDisk = (): void => {
+    clearDraftBackup(scope.sessionId, path)
+    setDiskChanged(false)
+    setReloadSeq(sequence => sequence + 1)
+  }
+
+  const onDiskChange = useRef<(names: readonly string[] | undefined) => void>(() => {})
+  onDiskChange.current = (names) => {
+    if (Date.now() < ignoreDiskUntilRef.current)
+      return
+    if (!diskEventTargetsFile(names, pathRef.current))
+      return
+    if (toolbarRef.current?.dirty === true) {
+      setDiskChanged(true)
+      return
+    }
+    adoptDisk()
+  }
+  useFileDiskWatch({
+    sessionId: scope.sessionId,
+    directory: path === '' || isDir ? undefined : parentDirectory(path),
+    visible: visible && path !== '' && !isDir,
+    onChange: (names) => { onDiskChange.current(names) },
+  })
+  const wasVisibleRef = useRef(visible)
+  useEffect(() => {
+    const previous = wasVisibleRef.current
+    wasVisibleRef.current = visible
+    if (!visible || previous || path === '' || isDir)
+      return
+    adoptDisk()
+  }, [visible, path, isDir, adoptDisk])
+
   // Model-write auto-refresh (issue #855): a `write` / `edit` tool call of THIS
   // session that settled without an error and named THIS file reloads the
   // preview — silently, through the very same load path the header's refresh
@@ -920,7 +1065,7 @@ export function EditorHost(props: {
     // cases.
     if (toolbar?.dirty === true || (toolbar?.mode !== undefined && toolbar.mode !== 'preview'))
       return
-    setReloadSeq(sequence => sequence + 1)
+    adoptDisk()
     // Granular deps: only the two scope fields gate this decision.
   }, [
     ops,
@@ -929,6 +1074,7 @@ export function EditorHost(props: {
     scope.cwd,
     toolbar?.dirty,
     toolbar?.mode,
+    adoptDisk,
   ])
 
   const treeOpen = treeOpenOf(tab)
@@ -978,6 +1124,8 @@ export function EditorHost(props: {
           onPathRenamed={onPathRenamed}
           onPathDeleted={onPathDeleted}
           exclude={exclude}
+          onChangeExclude={onChangeExclude}
+          markdownNewNoteDir={markdownNewNoteDir}
           service={ctx.get('betterSidebar')}
         />
       </div>
@@ -1050,7 +1198,14 @@ export function EditorHost(props: {
   return (
     <div className={css.editor} data-sidebar-surface="editor">
       <div className={css.editorHeader}>
-        <EditorPathInput key={path} path={path} cwd={scope.cwd} onOpen={openFile} />
+        <EditorPathInput
+          key={path}
+          path={path}
+          cwd={scope.cwd}
+          onOpen={openFile}
+          onRename={!isDir ? onRenameCurrentFile : undefined}
+          onClearError={() => { setRenameError(null) }}
+        />
         {toolbar?.live === true && (
           <MarkdownFontStepper
             store={store}
@@ -1172,8 +1327,23 @@ export function EditorHost(props: {
           )
         })}
       </div>
+      {renameError !== null && (
+        <Notice kind="error" role="alert">{renameError}</Notice>
+      )}
       <div className={css.editorBody}>
         <div className={css.editorMain}>
+          {diskChanged && (
+            <div className={css.editorBanner}>
+              {t('diskChanged')}
+              <button
+                type="button"
+                className={css.editorBannerAction}
+                onClick={reloadFromDisk}
+              >
+                {t('saveConflictReload')}
+              </button>
+            </div>
+          )}
           {actionError !== null && <div className={css.editorError}>{actionError}</div>}
           {showEmpty && <div className={css.editorPlaceholder}>{t('editorEmptyHint')}</div>}
           {!showEmpty && load.status === 'loading' && <LoadingIndicator centered />}
@@ -1310,6 +1480,8 @@ export function EditorHost(props: {
               onPathRenamed={onPathRenamed}
               onPathDeleted={onPathDeleted}
               exclude={exclude}
+              onChangeExclude={onChangeExclude}
+              markdownNewNoteDir={markdownNewNoteDir}
               service={ctx.get('betterSidebar')}
             />
           </div>
@@ -1319,28 +1491,59 @@ export function EditorHost(props: {
   )
 }
 
+function splitDirAndBase(filePath: string): { dir: string, base: string } {
+  const slash = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'))
+  if (slash < 0)
+    return { dir: '', base: filePath }
+  return { dir: filePath.slice(0, slash), base: filePath.slice(slash + 1) }
+}
+
 /**
  * The header's path input: shows the current file relative to the session
- * cwd (absolute when outside it). Enter resolves the typed path (relative
- * input joins onto the cwd — the same resolution `openSidebarFile` uses)
- * and opens it through the parent's mode-aware open (in-place switch or a
- * per-path dedupe tab); Escape/blur restores the current value. The parent
- * keys it by `path` so an in-place switch remounts and reseeds the draft.
+ * cwd (absolute when outside it).
+ * - Editing ONLY the base name in the same directory and pressing Enter
+ *   renames the current file in place via `onRename`.
+ * - Typing a path in a different directory resolves and opens it through
+ *   `onOpen`.
+ * - Escape/blur restores the current value.
  */
-function EditorPathInput(props: { path: string, cwd: string | undefined, onOpen: (path: string) => void }) {
-  const { path, cwd, onOpen } = props
+function EditorPathInput(props: {
+  path: string
+  cwd: string | undefined
+  onOpen: (path: string) => void
+  onRename?: (newName: string) => Promise<boolean>
+  onClearError?: () => void
+}) {
+  const { path, cwd, onOpen, onRename, onClearError } = props
   const display = path === ''
     ? ''
     : relativeTo(cwd ?? '', path)
   const [value, setValue] = useState(display)
+  const [renaming, setRenaming] = useState(false)
 
   const commit = (): void => {
+    if (renaming)
+      return
     const input = value.trim()
     if (input === '' || input === display) {
       setValue(display)
       return
     }
-    onOpen(resolveSidebarPath(cwd, input))
+    const resolved = resolveSidebarPath(cwd, input)
+    if (path !== '' && onRename !== undefined) {
+      const currentParts = splitDirAndBase(path)
+      const nextParts = splitDirAndBase(resolved)
+      if (currentParts.dir === nextParts.dir && nextParts.base !== '' && nextParts.base !== currentParts.base) {
+        setRenaming(true)
+        void onRename(nextParts.base).then((ok) => {
+          setRenaming(false)
+          if (!ok)
+            setValue(display)
+        })
+        return
+      }
+    }
+    onOpen(resolved)
     // Split mode: the open lands in a NEW/deduped editor tab — THIS tab's
     // path stays, so the input falls back to its own display value. (Merged
     // mode remounts this input on the new path; the reset is harmless.)
@@ -1355,7 +1558,11 @@ function EditorPathInput(props: { path: string, cwd: string | undefined, onOpen:
       placeholder={t('editorPathPlaceholder')}
       title={path}
       spellCheck={false}
-      onChange={(event) => { setValue(event.target.value) }}
+      disabled={renaming}
+      onChange={(event) => {
+        setValue(event.target.value)
+        onClearError?.()
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
           event.preventDefault()
@@ -1363,9 +1570,13 @@ function EditorPathInput(props: { path: string, cwd: string | undefined, onOpen:
         }
         else if (event.key === 'Escape') {
           setValue(display)
+          onClearError?.()
         }
       }}
-      onBlur={() => { setValue(display) }}
+      onBlur={() => {
+        if (!renaming)
+          setValue(display)
+      }}
     />
   )
 }

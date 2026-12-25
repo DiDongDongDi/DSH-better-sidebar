@@ -1,5 +1,6 @@
 import type { KeyboardEvent, MouseEvent, MutableRefObject, ReactNode } from 'react'
 import type { SelectionSettings } from '../../shared/selection-settings.ts'
+import type { MarkdownFormatAction } from '../markdown-format.ts'
 import type { PendingReference } from '../sidechat/conversation-draft.ts'
 import type { ClueClientResourceInput } from './api.ts'
 import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -330,10 +331,33 @@ interface SelectionActionMenuProps {
    *  Backspace/Delete act on the selection).
    */
   readonly autoFocus?: boolean
+  /**
+   * Optional Markdown quick-formatting handler (provided by editable Markdown
+   * surfaces). When present, renders a compact formatting toolbar above the
+   * selection pill bar.
+   */
+  readonly onFormat?: (action: MarkdownFormatAction) => void
   onClose?: () => void
   /** The hook's whole-surface ref, so its outside-click guard keeps the menu. */
   readonly containerRef?: MutableRefObject<HTMLElement | null>
 }
+
+const MARKDOWN_FORMAT_ITEMS: readonly {
+  readonly action: MarkdownFormatAction
+  readonly symbol: string
+  readonly title: string
+  readonly style?: { readonly fontWeight?: number, readonly fontStyle?: string, readonly textDecoration?: string, readonly fontFamily?: string }
+}[] = [
+  { action: 'bold', symbol: 'B', title: '加粗 (Mod+B)', style: { fontWeight: 700 } },
+  { action: 'italic', symbol: 'I', title: '斜体 (Mod+I)', style: { fontStyle: 'italic' } },
+  { action: 'strikethrough', symbol: 'S', title: '删除线 (Mod+Shift+S)', style: { textDecoration: 'line-through' } },
+  { action: 'code', symbol: '<>', title: '代码 (Mod+E)', style: { fontFamily: 'monospace' } },
+  { action: 'blockquote', symbol: '>', title: '引用 (> / Mod+Shift+.)', style: { fontWeight: 700 } },
+  { action: 'bulletList', symbol: '•', title: '无序列表' },
+  { action: 'orderedList', symbol: '1.', title: '有序列表' },
+  { action: 'heading', symbol: 'H', title: '标题', style: { fontWeight: 700 } },
+  { action: 'link', symbol: '[]', title: '链接 (Mod+K)', style: { fontFamily: 'monospace' } },
+]
 
 /**
  * The presentational control. Both the wrapper and the shared TextEditor render
@@ -460,7 +484,8 @@ export function SelectionActionMenu(props: SelectionActionMenuProps): ReactNode 
   const visibleMid = settings.menuOrder.filter(id => (id === 'translate'
     ? translateEnabled
     : editEnabled))
-  if (!settings.enabled || (!hasInsertMain && !hasInsertSide && visibleMid.length === 0))
+  const hasFormatBar = props.onFormat !== undefined
+  if (!hasFormatBar && (!settings.enabled || (!hasInsertMain && !hasInsertSide && visibleMid.length === 0)))
     return null
   if (panel === 'edit' && !editEnabled)
     return null
@@ -752,9 +777,32 @@ export function SelectionActionMenu(props: SelectionActionMenuProps): ReactNode 
       {panel === 'main' && (
         <>
           <div ref={barRef} className={css.pillBar} role="toolbar" aria-label={clueSelectionLabel('menu')}>
-            {hasInsertMain && pillButton('insertMain', t('selectionInsertMain'), () => { void runInsert('insertMain') })}
-            {hasInsertSide && pillButton('insertSide', t('selectionInsertSide'), () => { void runInsert('insertSide') })}
-            {settings.menuOrder.map(id => id === 'translate'
+            {props.onFormat !== undefined && (
+              <div className={css.formatGroup} role="group" aria-label="Markdown format" data-markdown-format-bar>
+                {MARKDOWN_FORMAT_ITEMS.map(item => (
+                  <button
+                    key={item.action}
+                    type="button"
+                    role="menuitem"
+                    className={css.formatBtn}
+                    title={item.title}
+                    aria-label={item.title}
+                    disabled={busy !== null}
+                    data-markdown-format-action={item.action}
+                    style={item.style}
+                    onClick={() => {
+                      props.onFormat?.(item.action)
+                      props.onClose?.()
+                    }}
+                  >
+                    {item.symbol}
+                  </button>
+                ))}
+              </div>
+            )}
+            {settings.enabled && hasInsertMain && pillButton('insertMain', t('selectionInsertMain'), () => { void runInsert('insertMain') })}
+            {settings.enabled && hasInsertSide && pillButton('insertSide', t('selectionInsertSide'), () => { void runInsert('insertSide') })}
+            {settings.enabled && settings.menuOrder.map(id => id === 'translate'
               ? (translateEnabled
                   ? pillButton('translate', clueSelectionLabel('translate'), () => { void startTranslate() })
                   : null)

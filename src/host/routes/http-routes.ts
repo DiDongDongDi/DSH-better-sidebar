@@ -13,9 +13,11 @@ import type { ApiMethod } from './api-dispatch.ts'
  * `/sidebar/archive`, `/sidebar/file`, `/sidebar/html`,
  * `/sidebar/ws/agent-opens`, and `/sidebar/ws/fs-watch`.
  */
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { WebSocket, WebSocketServer } from 'ws'
+import { resolveExcalidrawMediaPath } from '../../excalidraw-media.ts'
+import { inlineServerHtmlAssets } from '../../html-inline-server.ts'
 import { WRITE_BODY_GUARD_BYTES } from '../../shared/editor-limits.ts'
 import { decodeHtmlUrl } from '../../shared/html-route.ts'
 import { respondArchiveDownload } from '../archive/archive-route.ts'
@@ -393,7 +395,14 @@ export function registerSidebarRoutes({
         // session cwd, absolute stays, `~` expands against the home (#713),
         // remote-mirror namespaces project. Pre-joining here would paste a
         // `~` target after the cwd and hide it from the resolver.
-        const path = resolveTarget(cwd, raw)
+        const isDownload = url.searchParams.get('download') === '1'
+        const rawRange = req.headers.range
+        let path = resolveTarget(cwd, raw)
+        if (!isDownload && rawRange === undefined) {
+          const exported = await resolveExcalidrawMediaPath(cwd, path)
+          if (exported !== null)
+            path = exported
+        }
         const info = await statFileForRoute(path)
         if (!info.isFile()) {
           throw new SidebarError('fs-error', 'not a file', 400)
@@ -421,7 +430,7 @@ export function registerSidebarRoutes({
             ? 'sandbox; object-src \'none\''
             : 'sandbox allow-scripts allow-popups allow-downloads allow-modals; object-src \'none\''
         }
-        if (url.searchParams.get('download') === '1') {
+        if (isDownload) {
           headers['content-disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(basename(path))}`
         }
         // A byte window is honoured for ANY file — the media route is the one
@@ -429,7 +438,6 @@ export function registerSidebarRoutes({
         // resume through it too). Unsatisfiable means the header named a window
         // past EOF: 416 with `bytes */size` is the RFC 7233 answer, and the
         // response carries no body.
-        const rawRange = req.headers.range
         const range = byteRangeOf(typeof rawRange === 'string'
           ? rawRange
           : undefined, info.size)
@@ -493,20 +501,44 @@ export function registerSidebarRoutes({
           throw new SidebarError('fs-error', 'not a file', 400)
         }
         const type = mediaTypeForPath(absolute)
-        // Streamed for the same reason as the media route: the previewed page
-        // and every relative asset it pulls through here are unbounded now.
-        await streamFileToResponse(absolute, info.size, res, {
+        const headers = {
           'content-type': type === 'text/html'
             ? 'text/html; charset=utf-8'
             : type,
           'cache-control': 'no-cache',
           'x-content-type-options': 'nosniff',
           'referrer-policy': 'no-referrer',
-          // The sandbox directive (no allow-same-origin → opaque origin) is
-          // the previewer's security boundary even for top-level loads;
+          // No `sandbox` token here. The sidebar browser's sandbox switch only
+          // removes the iframe attribute; a response CSP sandbox would keep the
+          // document in an opaque origin, so relative CSS/JS/images would not
+          // send the session cookie and the page would not render like a normal
+          // browser tab. The HTML preview iframe still sandboxes itself.
           // object-src 'none' blocks plugin embeds.
-          'content-security-policy': 'sandbox allow-scripts allow-popups allow-downloads allow-modals; object-src \'none\'',
-        })
+          'content-security-policy': 'object-src \'none\'',
+        }
+        if (type === 'text/html' && info.size <= 5 * 1024 * 1024) {
+          const rawHtml = await readFile(absolute, 'utf8')
+          const inlined = await inlineServerHtmlAssets(rawHtml, url, async (assetPathname) => {
+            const assetDecoded = decodeHtmlUrl(assetPathname)
+            if (!assetDecoded.ok || assetDecoded.ref.sessionId !== sessionId)
+              return undefined
+            const assetAbs = resolveTarget(cwd, assetDecoded.ref.path)
+            const assetInfo = await statFileForRoute(assetAbs)
+            if (!assetInfo.isFile() || assetInfo.size > 2 * 1024 * 1024)
+              return undefined
+            return {
+              bytes: await readFile(assetAbs),
+              mediaType: mediaTypeForPath(assetAbs),
+            }
+          })
+          const body = Buffer.from(inlined, 'utf8')
+          res.writeHead(200, { ...headers, 'content-length': String(body.byteLength) })
+          res.end(body)
+          return
+        }
+        // Streamed for the same reason as the media route: the previewed page
+        // and every relative asset it pulls through here are unbounded now.
+        await streamFileToResponse(absolute, info.size, res, headers)
       }
       catch (error) {
         writeError(res, error)
@@ -606,8 +638,12 @@ async function attachFsWatch(
     }
     const watchers = createDirectoryWatchers(
       (event) => {
-        if (ws.readyState === WebSocket.OPEN)
-          ws.send(JSON.stringify({ dir: event.dir }))
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({
+            dir: event.dir,
+            ...(event.names.length > 0 ? { names: event.names } : {}),
+          }))
+        }
       },
       (dir, error) => {
         ctx.logger.warn('dsh-better-sidebar: cannot watch %s', dir)

@@ -649,3 +649,59 @@
 .selectionPopup:focus-visible {
   background: var(--dsw-alias-button-floating-hover);
 }
+
+.editorCmWrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Task checkboxes are drawn disabled by the host renderer. The preview
+   enables the ones it can map back onto the source (see markdown-task.ts);
+   the enabled ones are the click target that writes the file. */
+.editorMd :global(li.task-list-item) :global(input[type='checkbox']:not(:disabled)) {
+  cursor: pointer;
+}
+
+/* A checked task is still a normal Markdown list item in the host renderer,
+   so its text would otherwise look identical to an open task. Keep the
+   checkbox itself native while making the completed row visibly completed;
+   the semantic token follows both light and dark themes. */
+.editorMd :global(li.task-list-item:has(> input[type='checkbox']:checked, > p > input[type='checkbox']:checked)) {
+  color: var(--dsw-alias-label-secondary);
+  text-decoration-line: line-through;
+  text-decoration-color: var(--dsw-alias-label-secondary);
+}
+
+/* Multi-level ordered-list numbering in the rendered preview. The source
+   stays standard numeric markdown at every level (`1.` nested under `1.` —
+   the only shape CommonMark/GFM nest), and the display cycles decimal →
+   lower-alpha → lower-roman by list depth (any `ul`/`ol` ancestor counts,
+   so a bullet parent's ordered child is level 2). Mirrored in live preview
+   by the ordered-marker widget in markdown-live.ts. */
+.editorMd :global(ol) {
+  list-style-type: decimal;
+}
+
+.editorMd :global(:is(ol, ul) ol) {
+  list-style-type: lower-alpha;
+}
+
+.editorMd :global(:is(ol, ul) :is(ol, ul) ol) {
+  list-style-type: lower-roman;
+}
+
+.editorMd :global(:is(ol, ul) :is(ol, ul) :is(ol, ul) ol) {
+  list-style-type: decimal;
+}
+
+.editorMd :global(:is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ol) {
+  list-style-type: lower-alpha;
+}
+
+.editorMd :global(:is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) :is(ol, ul) ol) {
+  list-style-type: lower-roman;
+}

@@ -6,11 +6,11 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-const css = readFileSync('src/client/sidebar.module.css', 'utf8')
+const css = readFileSync('src/client/editor/editor.module.css', 'utf8')
 
 describe('markdown task preview styles', () => {
   it('strikes and dims checked task rows with theme tokens', () => {
-    const rule = /\.editorMd\s+:global\(li\.task-list-item:has\(input\[type='checkbox'\]:checked\)\)\s*\{([\s\S]*?)\}/u.exec(css)?.[1] ?? ''
+    const rule = /\.editorMd\s+:global\(li\.task-list-item:has\([^)]*input\[type='checkbox'\]:checked[^)]*\)\)\s*\{([\s\S]*?)\}/u.exec(css)?.[1] ?? ''
     expect(rule).toContain('color: var(--dsw-alias-label-secondary)')
     expect(rule).toContain('text-decoration-line: line-through')
     expect(rule).toContain('text-decoration-color: var(--dsw-alias-label-secondary)')

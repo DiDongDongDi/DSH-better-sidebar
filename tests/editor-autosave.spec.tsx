@@ -12,16 +12,16 @@ import { createElement } from 'react'
 import { act } from 'react-dom/test-utils'
 import { EditorView } from '@codemirror/view'
 import { renderRoot, setupReactAct } from './test-utils.ts'
-import { SidebarApiError } from '../src/client/api.ts'
-import { EDITOR_AUTO_SAVE_DELAY_MS, TextEditor } from '../src/client/TextEditor.tsx'
-import { createSidebarStore } from '../src/client/state.ts'
+import { SidebarApiError } from '../src/client/shell/api.ts'
+import { EDITOR_AUTO_SAVE_DELAY_MS, TextEditor } from '../src/client/editor/text-editor.tsx'
+import { createSidebarStore } from '../src/client/shell/state.ts'
 import type { EditorToolbarControls, EditorToolbarState, FileViewerProps } from '../src/client/service.ts'
 
 setupReactAct()
 
 const fsWrite = vi.fn()
-vi.mock('../src/client/api.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/client/api.ts')>()
+vi.mock('../src/client/shell/api.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/client/shell/api.ts')>()
   return {
     ...actual,
     api: { ...actual.api, fsWrite: (...args: unknown[]) => fsWrite(...args) },

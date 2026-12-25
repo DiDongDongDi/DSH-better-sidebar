@@ -55,7 +55,7 @@ export interface MdTocProps {
   readonly overlay?: boolean
 }
 
-export function MdToc({ scopeSelector, items, onSelect, overlay }: MdTocProps = {}): ReactNode {
+export function MdToc({ scopeSelector, items, onSelect, overlay }: MdTocProps): ReactNode {
   const barRef = useRef<HTMLDivElement>(null)
   const [domEntries, setDomEntries] = useState<TocEntry[]>([])
   const [open, setOpen] = useState(false)

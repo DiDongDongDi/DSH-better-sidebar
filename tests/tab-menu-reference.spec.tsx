@@ -13,29 +13,29 @@ import { setupReactAct } from './test-utils.ts'
 
 setupReactAct()
 
-vi.mock('../src/client/reference-in-chat.ts', () => ({
+vi.mock('../src/client/sidechat/reference-in-chat.ts', () => ({
   referenceInChat: vi.fn(),
 }))
 
-vi.mock('../src/client/conversation-draft.ts', async () => {
-  const actual = await vi.importActual<typeof import('../src/client/conversation-draft.ts')>(
-    '../src/client/conversation-draft.ts',
+vi.mock('../src/client/sidechat/conversation-draft.ts', async () => {
+  const actual = await vi.importActual<typeof import('../src/client/sidechat/conversation-draft.ts')>(
+    '../src/client/sidechat/conversation-draft.ts',
   )
   return {
     ...actual,
-    insertFileReference: vi.fn(),
+    insertDraftReference: vi.fn(),
     appendToDraft: vi.fn(),
   }
 })
 
-import { appendToDraft, insertFileReference } from '../src/client/conversation-draft.ts'
-import { referenceInChat } from '../src/client/reference-in-chat.ts'
+import { appendToDraft, insertDraftReference as insertFileReference } from '../src/client/sidechat/conversation-draft.ts'
+import { referenceInChat } from '../src/client/sidechat/reference-in-chat.ts'
 import { createNativeTabRecords } from '../src/client/native/tab-adapter.tsx'
 import {
   referenceOpenedTab, tabMentionPath, TabReferenceMenuItem,
 } from '../src/client/native/tab-menu-reference.tsx'
-import { sessionFileAddress, absoluteFileAddress } from '../src/client/resource-address.ts'
-import type { Context } from '../src/context-types.ts'
+import { sessionFileAddress, absoluteFileAddress } from '../src/client/shell/resource-address.ts'
+import type { Context } from '../src/shared/context-types.ts'
 
 function cwdContext(cwd: string | undefined): Context {
   return {
@@ -125,7 +125,7 @@ describe('referenceOpenedTab', () => {
 
   it('mentions a relative file with the address spelling when the cwd is missing', () => {
     referenceOpenedTab(cwdContext(undefined), 's1', sessionFileAddress('s1', 'docs/a.md'), false)
-    expect(insertFileReference).toHaveBeenCalledWith(expect.anything(), 's1', 'docs/a.md')
+    expect(insertFileReference).toHaveBeenCalledWith(expect.anything(), 's1', { label: 'docs/a.md', ref: 'docs/a.md', text: 'docs/a.md' })
     expect(referenceInChat).not.toHaveBeenCalled()
   })
 

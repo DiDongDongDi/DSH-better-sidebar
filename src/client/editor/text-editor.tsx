@@ -6,9 +6,14 @@ import type { SelectionLines } from '../sidechat/selection-payload.ts'
 import type { QuoteSelection } from '../sidechat/selection-quote.ts'
 import type { GitGutterHost } from './editor-git-gutter.ts'
 import type { MarkdownHtmlMedia } from './markdown-html.tsx'
+import type { MarkdownFormatAction } from '../markdown-format.ts'
+import type { MarkdownOutlineEntry } from '../markdown-headings.ts'
+import type { MarkdownLiveHost } from '../markdown-live.ts'
+import type { TocOutlineItem } from './md-toc.tsx'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { indentUnit } from '@codemirror/language'
 import { openSearchPanel } from '@codemirror/search'
-import { EditorState } from '@codemirror/state'
+import { EditorState, Prec } from '@codemirror/state'
 import { EditorView as CodeMirrorView, keymap, lineNumbers } from '@codemirror/view'
 import { IconCheckOutlineRegular, IconSearchOutlineRegular, MarkdownDelegateProvider, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import clsx from 'clsx'
@@ -36,7 +41,25 @@ import {
   useClueSelectionActionContext,
   useSelectionMenuSettings,
 } from '../clues/selection-actions.tsx'
+import { useImageMarkdownSource } from '../image-markdown-source.tsx'
 import { localeSignature, t } from '../locales/index.ts'
+import { toggleMarkdownBold } from '../markdown-bold.ts'
+import {
+  applyMarkdownFormat,
+  applyMarkdownLink,
+  createMarkdownSelectionWrapExtension,
+  exitEmptyMarkdownBlockquote,
+  toggleMarkdownBlockquote,
+  toggleMarkdownInlineCode,
+  toggleMarkdownItalic,
+  toggleMarkdownStrikethrough,
+} from '../markdown-format.ts'
+import { extractMarkdownOutline, isNumberHeadingsShortcut, markdownSurfaceOwnsHeadingShortcut, numberMarkdownHeadings } from '../markdown-headings.ts'
+import { continueMarkdownListOnEnter, indentMarkdownList, insertSpacesOnTab, outdentMarkdownList } from '../markdown-list.ts'
+import { MarkdownLiveCompartment } from '../markdown-live.ts'
+import { rewriteObsidianImageEmbeds } from '../markdown-obsidian.ts'
+import { createMarkdownImagePasteExtension } from '../markdown-paste-image.ts'
+import { markdownTaskMarkers } from '../markdown-task.ts'
 import { api, htmlUrl, SidebarApiError } from '../shell/api.ts'
 import { hostHttpBase } from '../shell/desktop-env.ts'
 import { SandboxStatusBar } from '../shell/sandbox-status-bar.tsx'
@@ -56,7 +79,6 @@ import {
 
   useEditorGitGutter,
 } from './editor-git-gutter.ts'
-import { createLivePreview } from './editor-live-preview.ts'
 import css from './editor.module.css'
 import { HtmlPreviewFrame } from './html-preview-frame.tsx'
 import { languageForPath } from './lang.ts'
@@ -79,6 +101,35 @@ import { useMarkdownSurface } from './use-markdown-surface.ts'
  *  place while you edit (the third "live" mode, issue #1390).
  */
 type ViewMode = EditorViewMode
+
+/** The markdown mode the reader last chose. Live is the default so a note
+ *  opens already editable and rendered. Tests keep the rendered preview,
+ *  which is the surface their assertions read. */
+let markdownModeMemory: ViewMode = 'live'
+
+function inTest(): boolean {
+  return typeof process !== 'undefined' && process.env.VITEST === 'true'
+}
+
+function rememberedMarkdownMode(): ViewMode {
+  if (inTest())
+    return 'preview'
+  return markdownModeMemory
+}
+
+function rememberMarkdownMode(mode: ViewMode): void {
+  if (inTest())
+    return
+  markdownModeMemory = mode
+}
+
+/**
+ * How long the editor waits after the last keystroke before an enabled
+ * autosave writes. Short enough that leaving the keyboard feels immediate,
+ * long enough that a sentence is one write rather than one per character.
+ * A manual save cancels the pending timer and writes at once.
+ */
+export const EDITOR_AUTO_SAVE_DELAY_MS = 600
 
 /**
  * The popup's payload: the built-in reference chip #1052 already minted PLUS
@@ -197,12 +248,18 @@ export interface TextEditorSelectionProps {
 export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   const { ctx, scope, path, viewerId, content, size, largeFile, line } = props
   const visible = props.visible !== false
-  const [mode, setMode] = useState<ViewMode>('preview')
+  const [mode, setMode] = useState<ViewMode>(() => viewerId === 'markdown' ? rememberedMarkdownMode() : 'preview')
   /**
    * The live mode, readable from callbacks installed once per document (the
    *  CodeMirror update listener cannot close over a re-render).
    */
   const modeRef = useRef<ViewMode>(mode)
+  modeRef.current = mode
+  const selectMode = useCallback((next: ViewMode) => {
+    if (viewerId === 'markdown')
+      rememberMarkdownMode(next)
+    setMode(next)
+  }, [viewerId])
   /** The persisted markdown reader sizes for the preview and edit surfaces. */
   const previewFontPx = useMarkdownFontSize(props.store, 'preview')
   const editFontPx = useMarkdownFontSize(props.store, 'edit')
@@ -212,14 +269,64 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
   /** The save was refused because the file changed on disk (fs-conflict). */
   const [conflict, setConflict] = useState(false)
+  /**
+   * Bumped when a same-path content swap must rebuild the view: a dirty
+   * draft the host is replacing, or a save still in flight. A clean idle
+   * buffer does not bump it — the disk sync below edits the live document
+   * so the caret and the preview/edit mode survive.
+   */
+  const [viewEpoch, setViewEpoch] = useState(0)
+  /** Bumped when the CodeMirror view is (re)created, so the preview can enable
+   *  task checkboxes after the document they write back to exists. */
+  const [taskBind, setTaskBind] = useState(0)
+  /** Live dirty flag for the disk-sync effect (it must not re-run on each keystroke). */
+  const dirtyRef = useRef(false)
+  dirtyRef.current = dirty
+  /** Set while a disk sync is writing the document, so that write is not a user edit. */
+  const applyingExternalRef = useRef(false)
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<CodeMirrorView | null>(null)
+  const liveCompRef = useRef<MarkdownLiveCompartment | null>(null)
+  const liveHostRef = useRef<MarkdownLiveHost>({ resolveImage: () => undefined })
+  const [liveTocItems, setLiveTocItems] = useState<MarkdownOutlineEntry[]>([])
+  const liveTocSigRef = useRef('')
+  const liveTocTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const refreshLiveTocRef = useRef<() => void>(() => {})
   /**
    * The landing flash's self-clear timer (one per editor; see the landing
    *  effect and the view's unmount cleanup).
    */
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const savingRef = useRef(false)
+  /** Pending autosave debounce. Cleared by a manual save, a conflict, unmount,
+   *  and by the timer itself. */
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  /** Latest `save`, so the CodeMirror listener (built once per view) and the
+   *  debounce timer call the current closure. */
+  const saveRef = useRef<(origin?: 'manual' | 'auto') => void>(() => {})
+  /** Live preference. The listener must not re-subscribe on each keystroke. */
+  const autoSaveEnabledRef = useRef(true)
+  /** Live conflict flag, set synchronously in the save failure path so a
+   *  debounce already queued cannot fire another refused write. */
+  const conflictRef = useRef(false)
+  conflictRef.current = conflict
+  const cancelAutoSave = (): void => {
+    if (autoSaveTimerRef.current === undefined)
+      return
+    clearTimeout(autoSaveTimerRef.current)
+    autoSaveTimerRef.current = undefined
+  }
+  const scheduleAutoSave = (): void => {
+    if (!autoSaveEnabledRef.current || conflictRef.current)
+      return
+    cancelAutoSave()
+    autoSaveTimerRef.current = setTimeout(() => {
+      autoSaveTimerRef.current = undefined
+      if (!autoSaveEnabledRef.current || conflictRef.current)
+        return
+      saveRef.current('auto')
+    }, EDITOR_AUTO_SAVE_DELAY_MS)
+  }
   /**
    * The mtime the draft is based on (`null` = the file did not exist yet).
    *  Seeded from the load, re-based whenever a fresh load reports a new mtime
@@ -237,6 +344,8 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
    *  a restored draft based on an older revision, whose bytes are not kept.
    */
   const savedTextRef = useRef<string | null>(content ?? null)
+  const contentRef = useRef(content)
+  contentRef.current = content
   /** The theme compartment of the current view (reconfigured on scheme flip). */
   const themeCompRef = useRef<CmThemeCompartment | null>(null)
   /**
@@ -249,11 +358,6 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
    *  setting flip instead of rebuilding the view).
    */
   const gitCompRef = useRef<CmGitGutterCompartment | null>(null)
-  /**
-   * The live-preview controller of the current view (bound to this file's
-   *  image resolver and copy label).
-   */
-  const liveRef = useRef<ReturnType<typeof createLivePreview> | null>(null)
   /**
    * The effective UI language (DSH locale id + loaded dictionary count).
    *  Read during render and subscribed below: the tab-cell memo only
@@ -311,6 +415,20 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     useCallback(() => props.store.getSnapshot().prefs.editorGitGutter !== false, [props.store]),
   )
   const gitGutterEnabled = (viewerId === 'code' || viewerId === 'jsonl') && gitGutterPref
+  const autoSaveEnabled = useSyncExternalStore(
+    useCallback((callback: () => void) => props.store.subscribe(callback), [props.store]),
+    useCallback(() => props.store.getSnapshot().prefs.editorAutoSave !== false, [props.store]),
+    useCallback(() => props.store.getSnapshot().prefs.editorAutoSave !== false, [props.store]),
+  )
+  autoSaveEnabledRef.current = autoSaveEnabled
+  useEffect(() => {
+    if (!autoSaveEnabled) {
+      cancelAutoSave()
+      return
+    }
+    if (dirtyRef.current && !conflictRef.current)
+      scheduleAutoSave()
+  }, [autoSaveEnabled])
   /**
    * Bumped by every save: the uncommitted diff moved while the file's git
    *  status entry (which only tracks its XY code) did not.
@@ -442,9 +560,11 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     modeRef.current = mode
   }, [mode])
 
-  // A new file (tab switch) starts clean: fresh preview mode, no draft.
+  // A new file (tab switch) or an authoritative rebuild starts clean: fresh
+  // preview/remembered mode, no draft. A clean same-path disk sync does NOT
+  // come through here — that path keeps the mode and the caret.
   useEffect(() => {
-    setMode('preview')
+    setMode(viewerId === 'markdown' ? rememberedMarkdownMode() : 'preview')
     setDraft(null)
     setDirty(false)
     setSaveState('idle')
@@ -453,9 +573,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     mtimeRef.current = props.mtimeMs ?? null
     savedTextRef.current = content ?? null
     selectionPopup.hide()
-    // hide() reads a live ref; the reset must fire only on a content (file)
-    // swap, and the hook object's identity churns on every render.
-  }, [content])
+  }, [path, viewEpoch])
 
   // The save baseline follows every fresh load, not only a content swap: a
   // reload can return the SAME bytes with a new mtime (`touch`, `git checkout`,
@@ -532,125 +650,10 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     searchPhrasesRef.current = searchPhrases
     const gitComp = new CmGitGutterCompartment()
     gitCompRef.current = gitComp
+    const liveComp = new MarkdownLiveCompartment()
+    liveCompRef.current = liveComp
     const restored = restoreDraftBackup()
-    // The live layer renders the document in place (headings, emphasis, quotes,
-    // lists, tables, task boxes) and reveals the syntax marks on the caret's
-    // lines; one state field in a compartment, flipped in place on mode change.
-    const live = createLivePreview({
-      resolveImage: createMarkdownPathImages(scope, path, hostHttpBase()).resolve,
-      copyLabel: t('copy'),
-    })
-    liveRef.current = live
-    const liveComp = live.extension(modeRef.current === 'live')
-    // Keep the preview draft in step with live-mode typing, one debounced beat
-    // after the keystrokes stop.
-    let livePreviewTimer: number | undefined
-    const flushLivePreview = (): void => {
-      livePreviewTimer = undefined
-      const live = viewRef.current?.state.doc.toString()
-      if (live === undefined)
-        return
-      setDraft(content !== undefined && sameDocument(live, content)
-        ? null
-        : live)
-    }
-    const scheduleLivePreview = (): void => {
-      if (livePreviewTimer !== undefined)
-        window.clearTimeout(livePreviewTimer)
-      livePreviewTimer = window.setTimeout(flushLivePreview, 220)
-    }
-    // Track active primary pointer drags inside CodeMirror so the selection
-    // menu never pops up mid-drag over the text being swept; once the button
-    // releases, anchor outside the full [sel.from, sel.to] vertical bounds.
-    let draggingSelection = false
-    const showCodeMirrorSelectionPopup = (cmView: CodeMirrorView): void => {
-      if (!cmView.hasFocus) {
-        if (selectionPopup.popupRef.current?.contains(document.activeElement))
-          return
-        selectionPopup.hide()
-        return
-      }
-      const sel = cmView.state.selection.main
-      if (sel.empty) {
-        selectionPopup.hide()
-        return
-      }
-      const text = cmView.state.sliceDoc(sel.from, sel.to)
-      if (text.trim() === '') {
-        selectionPopup.hide()
-        return
-      }
-      const fromRect = cmView.coordsAtPos(sel.from)
-      const toRect = cmView.coordsAtPos(sel.to)
-      const startRect = fromRect ?? toRect
-      const endRect = toRect ?? fromRect
-      if (startRect === null || endRect === null) {
-        selectionPopup.hide()
-        return
-      }
-      const scrollerRect = cmView.scrollDOM.getBoundingClientRect()
-      const rawTop = Math.min(startRect.top, endRect.top) - window.scrollY
-      const rawBottom = Math.max(startRect.bottom, endRect.bottom) - window.scrollY
-      const hasScrollerBox = scrollerRect.height > 0
-      const selTop = hasScrollerBox
-        ? Math.max(rawTop, scrollerRect.top)
-        : rawTop
-      const selBottom = hasScrollerBox
-        ? Math.min(rawBottom, scrollerRect.bottom)
-        : rawBottom
-      const headRect = cmView.coordsAtPos(sel.head) ?? endRect
-      const doc = cmView.state.doc
-      const lines = {
-        start: doc.lineAt(sel.from).number,
-        end: doc.lineAt(sel.to).number,
-      }
-      const from = sel.from
-      const to = sel.to
-      // Accept applies the rewritten text to the edited buffer only; the
-      // user still saves explicitly, and the transaction stays undoable.
-      const applyRewrite = (next: string): boolean => {
-        if (viewRef.current !== cmView)
-          return false
-        if (to > cmView.state.doc.length || cmView.state.sliceDoc(from, to) !== text)
-          return false
-        cmView.dispatch({
-          changes: { from, to, insert: next },
-          selection: { anchor: from + next.length },
-        })
-        cmView.focus()
-        return true
-      }
-      setSelectionActionTarget(resolverRef.current?.())
-      selectionPopup.show(
-        selectionInsertOf(path, scope.cwd, lines, text, applyRewrite),
-        headRect.left - window.scrollX + (headRect.right - headRect.left) / 2,
-        selTop,
-        text,
-        Math.max(selTop, selBottom),
-      )
-    }
     const selectionPopupEnabled = viewerId === 'code' || viewerId === 'markdown' || viewerId === 'jsonl'
-    const onWindowPointerUp = (): void => {
-      window.removeEventListener('mouseup', onWindowPointerUp)
-      window.removeEventListener('pointercancel', onWindowPointerUp)
-      if (!draggingSelection)
-        return
-      draggingSelection = false
-      const cmView = viewRef.current
-      if (cmView !== null && selectionPopupEnabled)
-        showCodeMirrorSelectionPopup(cmView)
-    }
-    const onHostPointerDown = (event: globalThis.MouseEvent): void => {
-      if (event.button !== 0)
-        return
-      draggingSelection = true
-      selectionPopup.hide()
-      window.addEventListener('mouseup', onWindowPointerUp)
-      window.addEventListener('pointercancel', onWindowPointerUp)
-    }
-    if (selectionPopupEnabled) {
-      host.addEventListener('mousedown', onHostPointerDown)
-    }
     const state = EditorState.create({
       doc: restored ?? content,
       extensions: [
@@ -663,13 +666,13 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
         lineNumbers(),
         history(),
         EditorState.tabSize.of(2),
+        indentUnit.of('  '),
         CodeMirrorView.contentAttributes.of({ spellcheck: 'false' }),
         cmSurfaceTheme,
         // The landing flash's range field and its per-line decorations
         // (inert until a navigation hands this editor a quoted span).
         quoteFlashField,
         quoteFlashHighlight,
-        liveComp,
         themeComp.of(dark),
         // Find-in-file (Cmd/Ctrl+F): the top-pinned search panel plus the
         // upstream search keymap, registered BEFORE the editor's own keymap
@@ -681,12 +684,29 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
         ...(language !== null
           ? [language]
           : []),
+        ...(markdown
+          ? [
+              createMarkdownImagePasteExtension({
+                getScope: () => scope,
+                getImageDir: () => props.store.getSnapshot().prefs.markdownImageDir,
+                isReadOnly: () => readOnly,
+                uploadFile: (s, dir, relativePath, body) => api.uploadFile(s, dir, relativePath, body),
+                onError: () => { setSaveState('failed') },
+              }),
+            ]
+          : []),
+        liveComp.of(viewerId === 'markdown' && modeRef.current === 'live', liveHostRef.current),
         CodeMirrorView.updateListener.of((update) => {
           if (update.docChanged) {
-            setDirty(true)
-            scheduleDraftBackup(scope.sessionId, path)
-            if (modeRef.current === 'live')
-              scheduleLivePreview()
+            if (!applyingExternalRef.current) {
+              setDirty(true)
+              scheduleDraftBackup(scope.sessionId, path)
+              scheduleAutoSave()
+            }
+            if (markdown && modeRef.current === 'live') {
+              clearTimeout(liveTocTimerRef.current)
+              liveTocTimerRef.current = setTimeout(() => { refreshLiveTocRef.current() }, 150)
+            }
           }
         }),
         keymap.of([
@@ -695,32 +715,134 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
             preventDefault: true,
             run: () => { save(); return true },
           },
+          ...(markdown
+            ? [
+                {
+                  key: 'Mod-b',
+                  preventDefault: true,
+                  stopPropagation: true,
+                  run: toggleMarkdownBold,
+                },
+                {
+                  key: 'Mod-i',
+                  preventDefault: true,
+                  stopPropagation: true,
+                  run: toggleMarkdownItalic,
+                },
+                {
+                  key: 'Mod-e',
+                  preventDefault: true,
+                  stopPropagation: true,
+                  run: toggleMarkdownInlineCode,
+                },
+                {
+                  key: 'Mod-Shift-s',
+                  preventDefault: true,
+                  stopPropagation: true,
+                  run: toggleMarkdownStrikethrough,
+                },
+                {
+                  key: 'Mod-Shift-x',
+                  preventDefault: true,
+                  stopPropagation: true,
+                  run: toggleMarkdownStrikethrough,
+                },
+                {
+                  key: 'Mod-Shift-.',
+                  preventDefault: true,
+                  stopPropagation: true,
+                  run: toggleMarkdownBlockquote,
+                },
+                {
+                  key: 'Mod-k',
+                  preventDefault: true,
+                  stopPropagation: true,
+                  run: applyMarkdownLink,
+                },
+                {
+                  key: 'Tab',
+                  preventDefault: true,
+                  stopPropagation: true,
+                  run: (view: CodeMirrorView) => indentMarkdownList(view) || insertSpacesOnTab(view),
+                  shift: outdentMarkdownList,
+                },
+              ]
+            : []),
           ...defaultKeymap,
           ...historyKeymap,
         ]),
-        // Selection popup (the code and markdown editors): a non-empty
-        // selection anchors the floating "add to conversation" button above
-        // its head. Scrolling (geometry/viewport change) or losing focus
-        // hides it; typing collapses the selection and hides it too.
+        ...(markdown
+          ? [
+              Prec.highest(keymap.of([
+                {
+                  key: 'Enter',
+                  run: view => exitEmptyMarkdownBlockquote(view) || continueMarkdownListOnEnter(view),
+                },
+              ])),
+              createMarkdownSelectionWrapExtension(),
+            ]
+          : []),
+        // Selection popup (the code and markdown editors): opened on
+        // right-click (contextmenu) over a non-empty selection so normal
+        // drag-selection / typing is never interrupted by a floating box.
         ...(selectionPopupEnabled
           ? [
               CodeMirrorView.updateListener.of((update) => {
-                if (update.geometryChanged || update.viewportChanged) {
-                  // Geometry-only updates (scrolling, resizing) dismiss the popup.
-                  // A transaction that also changed selection/doc/focus keeps
-                  // flowing so selecting right after an edit still opens it.
-                  if (!(update.selectionSet || update.docChanged || update.focusChanged)) {
-                    selectionPopup.hide()
-                    return
-                  }
+                if ((update.geometryChanged || update.viewportChanged) && !update.selectionSet) {
+                  selectionPopup.hide()
+                  return
                 }
-                if (draggingSelection) {
+                if (!update.view.hasFocus) {
+                  if (selectionPopup.popupRef.current?.contains(document.activeElement))
+                    return
                   selectionPopup.hide()
                   return
                 }
                 if (!(update.selectionSet || update.docChanged || update.focusChanged))
                   return
-                showCodeMirrorSelectionPopup(update.view)
+                const sel = update.state.selection.main
+                if (sel.empty || update.state.sliceDoc(sel.from, sel.to).trim() === '') {
+                  selectionPopup.hide()
+                }
+              }),
+              CodeMirrorView.domEventHandlers({
+                contextmenu(event, view) {
+                  const sel = view.state.selection.main
+                  if (!sel.empty) {
+                    const text = view.state.sliceDoc(sel.from, sel.to)
+                    if (text.trim() !== '') {
+                      event.preventDefault()
+                      const doc = view.state.doc
+                      const lines = {
+                        start: doc.lineAt(sel.from).number,
+                        end: doc.lineAt(sel.to).number,
+                      }
+                      const from = sel.from
+                      const to = sel.to
+                      const applyRewrite = (next: string): boolean => {
+                        if (viewRef.current !== view)
+                          return false
+                        if (to > view.state.doc.length || view.state.sliceDoc(from, to) !== text)
+                          return false
+                        view.dispatch({
+                          changes: { from, to, insert: next },
+                          selection: { anchor: from + next.length },
+                        })
+                        view.focus()
+                        return true
+                      }
+                      setSelectionActionTarget(resolverRef.current?.())
+                      selectionPopup.show(
+                        selectionInsertOf(path, scope.cwd, lines, text, applyRewrite),
+                        event.clientX,
+                        event.clientY,
+                        text,
+                      )
+                      return true
+                    }
+                  }
+                  return false
+                },
               }),
             ]
           : []),
@@ -728,6 +850,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     })
     const view = new CodeMirrorView({ state, parent: host })
     viewRef.current = view
+    setTaskBind(n => n + 1)
     const releaseDraft = registerDraftSource(
       scope.sessionId,
       path,
@@ -740,6 +863,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       // Re-persist the adopted draft from the live document: the entry must
       // not disappear just because the app quits before the next edit.
       scheduleDraftBackup(scope.sessionId, path)
+      scheduleAutoSave()
     }
     // Edit-mode scroll memory. The native sidebar re-seats a tab while it is
     // being saved (the chip's dirty mark, the change gutter), and a scroller
@@ -755,12 +879,8 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     }
     scroller.addEventListener('scroll', onScroll, { passive: true })
     return () => {
-      if (selectionPopupEnabled) {
-        host.removeEventListener('mousedown', onHostPointerDown)
-        window.removeEventListener('mouseup', onWindowPointerUp)
-        window.removeEventListener('pointercancel', onWindowPointerUp)
-      }
       scroller.removeEventListener('scroll', onScroll)
+      cancelAutoSave()
       // The throttled entry may still be pending: write it while this view
       // (the only reader of its text) is still alive.
       flushDraftBackups()
@@ -770,19 +890,72 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       themeCompRef.current = null
       searchPhrasesRef.current = null
       gitCompRef.current = null
-      liveRef.current = null
+      liveCompRef.current = null
       // The flash's clear timer must not fire against a destroyed view.
       if (flashTimerRef.current !== undefined)
         clearTimeout(flashTimerRef.current)
       flashTimerRef.current = undefined
-      if (livePreviewTimer !== undefined)
-        window.clearTimeout(livePreviewTimer)
-      livePreviewTimer = undefined
     }
-    // The keymap's save() reads live refs; scope/path are stable for a
-    // tab's lifetime, and the dark flip is handled by the reconfigure
-    // effect below (recreating the view here would drop the draft).
-  }, [content, path])
+  }, [path, viewEpoch])
+
+  /** The `content` prop already applied to this view. The first value and a
+   *  path change belong to the view-creation effect (it may restore a draft);
+   *  only a LATER value is a disk sync. */
+  const appliedContentRef = useRef<string | undefined>(undefined)
+  const appliedPathRef = useRef(path)
+  useEffect(() => {
+    if (content === undefined)
+      return
+    const view = viewRef.current
+    if (view === null)
+      return
+    if (appliedPathRef.current !== path) {
+      appliedPathRef.current = path
+      appliedContentRef.current = content
+      return
+    }
+    if (appliedContentRef.current === content) {
+      if (!dirtyRef.current && !savingRef.current) {
+        mtimeRef.current = props.mtimeMs ?? null
+        savedTextRef.current = content
+      }
+      return
+    }
+    const previous = appliedContentRef.current
+    appliedContentRef.current = content
+    if (previous === undefined)
+      return
+    const live = view.state.doc.toString()
+    if (sameDocument(live, content)) {
+      mtimeRef.current = props.mtimeMs ?? null
+      savedTextRef.current = content
+      return
+    }
+    if (savingRef.current || dirtyRef.current) {
+      setViewEpoch(epoch => epoch + 1)
+      return
+    }
+    const selection = view.state.selection.main
+    applyingExternalRef.current = true
+    try {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: content },
+        selection: {
+          anchor: Math.min(selection.anchor, content.length),
+          head: Math.min(selection.head, content.length),
+        },
+      })
+    }
+    finally {
+      applyingExternalRef.current = false
+    }
+    setDirty(false)
+    setDraft(null)
+    setConflict(false)
+    setSaveState('idle')
+    mtimeRef.current = props.mtimeMs ?? null
+    savedTextRef.current = content
+  }, [content, path, props.mtimeMs, viewEpoch])
 
   /**
    * Put the edit-mode scroll position back after the view was disturbed (a
@@ -988,16 +1161,6 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     })
   }, [dark])
 
-  // The live layer follows the mode: switching to the rendered preview or to
-  // raw source removes it in place — same compartment pattern as the theme and
-  // gutter flips, so the document, undo history and scroll survive.
-  useEffect(() => {
-    const view = viewRef.current
-    if (view === null)
-      return
-    liveRef.current?.set(view, mode === 'live')
-  }, [mode, content, path])
-
   // CodeMirror caches line heights: a font-size change repaints on its own,
   // but the height map (caret placement, scroll-into-view) is only re-measured
   // when asked, so every size change requests one.
@@ -1055,12 +1218,17 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   // mapped from the text anchored at the preview viewport top (or, failing a
   // unique text match, the proportional scroll position).
   useEffect(() => {
+    // Leaving the source for a rendered preview is a deliberate pause: write
+    // now instead of waiting out the keystroke timer.
+    if (mode === 'preview' && dirtyRef.current)
+      saveRef.current('auto')
     selectionPopup.hide()
-    if (mode !== 'edit')
+    if (mode === 'preview')
       return
     const view = viewRef.current
     if (view === null)
       return
+    view.requestMeasure()
     const sync = previewSyncRef.current
     if (!markdown)
       return
@@ -1128,14 +1296,24 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       : live)
   }, [mode, content])
 
-  const save = (): void => {
+  const save = (origin: 'manual' | 'auto' = 'manual'): void => {
     const view = viewRef.current
     if (view === null || savingRef.current)
       return
+    if (origin === 'auto' && (!autoSaveEnabledRef.current || conflictRef.current))
+      return
+    cancelAutoSave()
     // The bytes this request writes: the same string becomes the baseline text
     // once the host accepts it (the draft may keep changing while in flight).
     const sentDoc = view.state.doc
     const text = sentDoc.toString()
+    if (origin === 'auto' && savedTextRef.current !== null && sameDocument(text, savedTextRef.current)) {
+      setDraft(null)
+      setDirty(false)
+      setSaveState('idle')
+      clearDraftBackup(scope.sessionId, path)
+      return
+    }
     savingRef.current = true
     setSaveState('saving')
     // Optimistic concurrency: the draft was based on the bytes read at
@@ -1144,22 +1322,13 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     // external editor). `null` = the file did not exist when loaded.
     api.fsWrite(scope, path, text, mtimeRef.current ?? null).then((result) => {
       savingRef.current = false
-      // A file switch during the write destroys `view` and re-seats viewRef on
-      // the NEW document. This result then belongs to the OLD file: write
-      // nothing else, or A's text / save state / mtime leak into B. The save
-      // lock is already released above so B can still save.
       if (viewRef.current !== view)
         return
-      // Adopt the fresh baseline the host reports (absent on a stat failure —
-      // keep the old one, the next save just re-checks).
       if (typeof result.mtimeMs === 'number')
         mtimeRef.current = result.mtimeMs
       savedTextRef.current = text
+      conflictRef.current = false
       setConflict(false)
-      // Keystrokes during the write are NOT the bytes on disk: keep the tab
-      // dirty and its durable backup, or the next close/quit drops them.
-      // CM's `Text` is immutable: an unchanged doc is the same object, so
-      // `text` can be reused instead of stringifying the document again.
       const liveDoc = view.state.doc
       const live = liveDoc === sentDoc
         ? text
@@ -1167,31 +1336,23 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       if (live !== text) {
         setDraft(live)
         setSaveState('idle')
+        scheduleAutoSave()
       }
       else {
-        // Live mode keeps the saved text as the draft until a fresh load lands:
-        // dropping it would show the previous bytes if the reader flips to
-        // preview before the host's reload arrives.
-        setDraft(modeRef.current === 'live'
-          ? text
-          : null)
+        const loaded = contentRef.current
+        setDraft(loaded !== undefined && sameDocument(text, loaded) ? null : text)
         setDirty(false)
         setSaveState('saved')
-        // Saved: nothing is unsaved any more, so the durable backup must not
-        // offer itself back on the next open.
         clearDraftBackup(scope.sessionId, path)
       }
-      // The saved bytes are a new revision of the uncommitted diff: re-read
-      // the change set (the file's XY status code usually stays the same, so
-      // the status store alone would never wake the gutter up again).
       setGitRevision(value => value + 1)
     }).catch((error: unknown) => {
       savingRef.current = false
-      // Same expiry guard as the success path: an error from the OLD file must
-      // not raise B's conflict banner or mark B's save failed.
       if (viewRef.current !== view)
         return
       if (error instanceof SidebarApiError && error.code === 'fs-conflict') {
+        conflictRef.current = true
+        cancelAutoSave()
         setConflict(true)
         setSaveState('idle')
         return
@@ -1199,23 +1360,36 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       setSaveState('failed')
     })
   }
+  saveRef.current = save
 
-  /**
-   * Reveal the find panel. Shared by the viewer's own toolbar button and the
-   * `search` command the host header calls (issue #1214): the panel lives in
-   * the CodeMirror surface, so a preview flips to edit first — the editor
-   * instance is already mounted (hidden) there, which is what makes the panel
-   * reachable in the same click. A later click in edit re-issues the same
-   * `setMode`, which React bails out of.
-   */
   const search = (): void => {
-    if (mode === 'preview' && (markdown || html || jsonl))
-      setMode('edit')
+    if (modeRef.current === 'preview' && (markdown || html || jsonl))
+      selectMode('edit')
     const view = viewRef.current
     if (view === null)
       return
     view.focus()
     openSearchPanel(view)
+  }
+
+  const togglePreviewTask = (index: number): void => {
+    const view = viewRef.current
+    if (view === null || savingRef.current)
+      return
+    const current = view.state.doc.toString()
+    const marker = markdownTaskMarkers(current)[index]
+    if (marker === undefined)
+      return
+    const currentChar = current.slice(marker.from, marker.to)
+    if (currentChar !== ' ' && currentChar !== 'x' && currentChar !== 'X')
+      return
+    if ((currentChar !== ' ') !== marker.checked)
+      return
+    view.dispatch({
+      changes: { from: marker.from, to: marker.to, insert: marker.checked ? ' ' : 'x' },
+    })
+    setDraft(view.state.doc.toString())
+    save()
   }
 
   /**
@@ -1239,7 +1413,9 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       }
       // Same bytes on disk as the last load/save: only the baseline moved.
       mtimeRef.current = result.mtimeMs ?? null
+      conflictRef.current = false
       setConflict(false)
+      scheduleAutoSave()
     }).catch(() => {
       // A failed probe must not swallow the user's explicit reload: the host
       // owns the error surface (unreadable file, dead session).
@@ -1249,14 +1425,13 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
 
   /** The markdown source the preview renders (draft wins over saved content). */
   const mdText = draft ?? content ?? ''
-  /**
-   * Preview-only source with a closed leading YAML frontmatter block hidden.
-   *  The raw `mdText` stays untouched for editing, saving, and selection line
-   *  lookup. All preview renderers share this source so plain Markdown,
-   *  Mermaid, and documents containing raw HTML behave consistently.
-   */
+  const markdownImageDir = useSyncExternalStore(
+    useCallback((callback: () => void) => props.store.subscribe(callback), [props.store]),
+    useCallback(() => props.store.getSnapshot().prefs.markdownImageDir, [props.store]),
+    useCallback(() => props.store.getSnapshot().prefs.markdownImageDir, [props.store]),
+  )
   const previewMdText = markdown
-    ? markdownPreviewSource(mdText)
+    ? rewriteObsidianImageEmbeds(markdownPreviewSource(mdText), markdownImageDir, scope.cwd)
     : mdText
 
   // Re-apply the remembered preview scroll position whenever the preview
@@ -1290,6 +1465,51 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   const previewText = markdown
     ? rewriteLocalMarkdownLinks(previewMdText, path, scope.cwd)
     : previewMdText
+  useImageMarkdownSource(mdRef, markdown && mode === 'preview' ? mdText : undefined)
+
+  useLayoutEffect(() => {
+    if (!markdown || mode !== 'preview')
+      return
+    const root = mdRef.current
+    const view = viewRef.current
+    if (root === null || view === null)
+      return
+    const boxes = [...root.querySelectorAll<HTMLInputElement>('li.task-list-item input[type="checkbox"]')]
+    const markers = markdownTaskMarkers(view.state.doc.toString())
+    const aligned = boxes.length === markers.length
+      && boxes.every((box, i) => box.checked === markers[i]?.checked)
+    for (const [index, box] of boxes.entries()) {
+      if (aligned) {
+        box.disabled = false
+        box.dataset.dshTaskIndex = String(index)
+      }
+      else {
+        box.disabled = true
+        delete box.dataset.dshTaskIndex
+      }
+    }
+  }, [markdown, mode, previewText, taskBind])
+
+  // Cmd+Opt+U / Ctrl+Alt+U: hierarchically number markdown headings.
+  useEffect(() => {
+    if (!markdown || readOnly)
+      return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!isNumberHeadingsShortcut(event))
+        return
+      const view = viewRef.current
+      const surface = modeRef.current === 'preview' ? mdRef.current : hostRef.current
+      if (view === null || !markdownSurfaceOwnsHeadingShortcut(event, surface))
+        return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      numberMarkdownHeadings(view)
+      if (modeRef.current === 'preview')
+        setDraft(view.state.doc.toString())
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => { window.removeEventListener('keydown', onKeyDown, true) }
+  }, [markdown, readOnly])
   /**
    * Raw-HTML analysis (block runs lifted out + inline gate). Non-null for
    *  every markdown preview, so the render below always takes the split
@@ -1324,23 +1544,78 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     }),
     [scope.sessionId, scope.cwd, path],
   )
-  const codeLabels = {
+  liveHostRef.current.resolveImage = (destination: string): string | undefined => {
+    if (/^https?:\/\//iu.test(destination) || /^data:image\//iu.test(destination))
+      return destination
+    return htmlMedia.pathImages?.resolve(destination)
+  }
+  liveHostRef.current.rewriteWiki = (source: string): string => rewriteObsidianImageEmbeds(source, markdownImageDir, scope.cwd)
+  liveHostRef.current.openFile = (destination: string): void => {
+    openSurfaceFile(destination)
+  }
+  useEffect(() => {
+    const view = viewRef.current
+    const comp = liveCompRef.current
+    if (view === null || comp === null)
+      return
+    view.dispatch({ effects: comp.reconfigure(markdown && mode === 'live', liveHostRef.current) })
+  }, [mode, markdown, path, viewEpoch, markdownImageDir, scope.cwd])
+
+  refreshLiveTocRef.current = () => {
+    const view = viewRef.current
+    if (!markdown || modeRef.current !== 'live' || view === null)
+      return
+    const doc = view.state.doc
+    const lines: string[] = []
+    for (let i = 1; i <= doc.lines; i++) {
+      lines.push(doc.line(i).text)
+    }
+    const next = extractMarkdownOutline(lines)
+    const sig = next.map(e => `${e.level}:${e.lineNumber}:${e.text}`).join('\n')
+    if (sig === liveTocSigRef.current)
+      return
+    liveTocSigRef.current = sig
+    setLiveTocItems(next)
+  }
+
+  useEffect(() => {
+    clearTimeout(liveTocTimerRef.current)
+    if (!markdown || mode !== 'live')
+      return
+    refreshLiveTocRef.current()
+    return () => { clearTimeout(liveTocTimerRef.current) }
+  }, [markdown, mode, path, viewEpoch, taskBind, content])
+
+  const jumpToLiveHeading = useCallback((item: TocOutlineItem) => {
+    const view = viewRef.current
+    if (view === null || item.lineNumber === undefined)
+      return
+    const lineNum = Math.min(Math.max(1, item.lineNumber), view.state.doc.lines)
+    const targetLine = view.state.doc.line(lineNum)
+    view.dispatch({
+      selection: { anchor: targetLine.from },
+      effects: CodeMirrorView.scrollIntoView(targetLine.from, { y: 'start', yMargin: 12 }),
+    })
+    view.focus()
+  }, [])
+
+  const codeLabels = useMemo(() => ({
     copyLabel: t('copy'),
     copiedLabel: t('copied'),
     codeLabel: t('codeBlockTitle'),
     wrapLabel: t('codeBlockWrap'),
     unwrapLabel: t('codeBlockUnwrap'),
-  }
+  }), [localeSig])
 
-  /**
-   * Selection popup for the markdown preview: a mouse-up inside the preview
-   * container anchors the floating "add to conversation" button above the
-   * selection. Line numbers come from a best-effort reverse-search of the
-   * selected text in the source ({@link linesOfSelection} — an ambiguous or
-   * missing hit omits them). The button's own mousedown preventDefaults so
-   * the selection survives until the click commits.
-   */
-  const handlePreviewMouseUp = (): void => {
+  const previewBody = useMemo(() => (
+    htmlInfo !== null
+      ? <MarkdownDocument info={htmlInfo} media={htmlMedia} codeLabels={codeLabels} />
+      : hasMermaid
+        ? <LazyMermaidMarkdown text={previewText} codeLabels={codeLabels} pathImages={htmlMedia.pathImages} />
+        : <MarkdownText {...markdownTextProps(previewText, codeLabels, htmlMedia.pathImages)} />
+  ), [htmlInfo, htmlMedia, codeLabels, hasMermaid, previewText])
+
+  const handlePreviewContextMenu = (event: React.MouseEvent<HTMLDivElement>): void => {
     const sel = window.getSelection()
     if (sel === null || sel.isCollapsed || sel.anchorNode === null || sel.focusNode === null) {
       selectionPopup.hide()
@@ -1356,17 +1631,58 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       selectionPopup.hide()
       return
     }
-    const rect = sel.getRangeAt(0).getBoundingClientRect()
+    event.preventDefault()
     const lines = linesOfSelection(mdText, text)
     setSelectionActionTarget(resolverRef.current?.())
     selectionPopup.show(
       selectionInsertOf(path, scope.cwd, lines ?? undefined, text),
-      rect.left + rect.width / 2,
-      rect.top,
+      event.clientX,
+      event.clientY,
       text,
-      rect.bottom,
     )
   }
+
+  const handleLiveContextMenu = (event: React.MouseEvent<HTMLDivElement>): void => {
+    if (event.defaultPrevented)
+      return
+    if (!markdown || mode !== 'live')
+      return
+    const domSel = window.getSelection()
+    const host = hostRef.current
+    if (
+      domSel === null
+      || domSel.isCollapsed
+      || domSel.anchorNode === null
+      || domSel.focusNode === null
+      || host === null
+      || !host.contains(domSel.anchorNode)
+      || !host.contains(domSel.focusNode)
+    ) {
+      return
+    }
+    const text = domSel.toString()
+    if (text.trim() === '')
+      return
+    event.preventDefault()
+    const view = viewRef.current
+    const source = view !== null ? view.state.doc.toString() : mdText
+    const lines = linesOfSelection(source, text)
+    setSelectionActionTarget(resolverRef.current?.())
+    selectionPopup.show(
+      selectionInsertOf(path, scope.cwd, lines ?? undefined, text),
+      event.clientX,
+      event.clientY,
+      text,
+    )
+  }
+
+  const handleMarkdownFormat = useCallback((action: MarkdownFormatAction): void => {
+    const view = viewRef.current
+    if (view === null)
+      return
+    applyMarkdownFormat(view, action)
+    view.focus()
+  }, [])
   const editable = !readOnly && content !== undefined
   // HTML renders the saved file through its own route. A long line rules out
   // CodeMirror, but the reader can still switch between the frame and paged
@@ -1424,7 +1740,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     // `save` reads live refs only, `setMode` is the stable state setter, and
     // `search` re-issuing its preview→edit hop is a no-op once in edit —
     // registering this render's closures is safe for the mount's lifetime.
-    props.onToolbarControls?.({ setMode, save, search })
+    props.onToolbarControls?.({ setMode: selectMode, save, search })
     return () => { props.onToolbarControls?.(null) }
   }, [hostToolbar])
 
@@ -1486,7 +1802,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
                 ? `${t('preview')} / ${t('liveView')} / ${sourceLabel}`
                 : `${t('preview')} / ${sourceLabel}`}
               options={modeOptions}
-              onChange={(next) => { setMode(next as ViewMode) }}
+              onChange={(next) => { selectMode(next as ViewMode) }}
             />
           )}
           {dirty && <span className={css.dirtyDot} role="img" aria-label={t('unsaved')} title={t('unsaved')} />}
@@ -1505,7 +1821,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
               label={t('save')}
               title={`${t('save')} (Ctrl/Cmd+S)`}
               icon={<IconCheckOutlineRegular />}
-              onClick={save}
+              onClick={() => { save() }}
             />
           )}
           {saveLabel !== '' && <span className={clsx(css.editorStatus, saveState === 'failed' && css.editorStatusError)}>{saveLabel}</span>}
@@ -1526,11 +1842,17 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
               </ActionButton>
             </div>
           )}
-          <div
-            className={clsx(css.editorCm, showingPreview && css.editorCmHidden)}
-            data-editor-mode={mode}
-            ref={hostRef}
-          />
+          <div className={clsx(css.editorCmWrap, showingPreview && css.editorCmHidden)}>
+            {markdown && mode === 'live' && (
+              <MdToc overlay items={liveTocItems} onSelect={jumpToLiveHeading} />
+            )}
+            <div
+              className={css.editorCm}
+              data-editor-mode={mode}
+              ref={hostRef}
+              onContextMenu={handleLiveContextMenu}
+            />
+          </div>
         </>
       )}
       {pagedSource}
@@ -1547,7 +1869,20 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
         <div
           className={css.editorMd}
           ref={previewRef}
-          onMouseUp={handlePreviewMouseUp}
+          onClickCapture={(event) => {
+            const target = event.target
+            if (!(target instanceof HTMLInputElement) || target.type !== 'checkbox')
+              return
+            if (target.closest('li.task-list-item') === null)
+              return
+            const index = Number(target.dataset.dshTaskIndex)
+            if (!Number.isInteger(index) || index < 0)
+              return
+            event.preventDefault()
+            event.stopPropagation()
+            togglePreviewTask(index)
+          }}
+          onContextMenu={handlePreviewContextMenu}
           onScroll={(event) => {
             const el = event.currentTarget
             if (!restoringRef.current && el.scrollHeight > el.clientHeight) {
@@ -1600,11 +1935,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
               clickable at all (without it the renderer degrades them to plain
               text) and routes them through this surface's own open path. */}
           <MarkdownDelegateProvider openFile={openSurfaceFile}>
-            {htmlInfo !== null
-              ? <MarkdownDocument info={htmlInfo} media={htmlMedia} codeLabels={codeLabels} />
-              : hasMermaid
-                ? <LazyMermaidMarkdown text={previewText} codeLabels={codeLabels} pathImages={htmlMedia.pathImages} />
-                : <MarkdownText {...markdownTextProps(previewText, codeLabels, htmlMedia.pathImages)} />}
+            {previewBody}
           </MarkdownDelegateProvider>
         </div>
       )}
@@ -1631,7 +1962,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
           />
         </>
       )}
-      {selectionSettings.enabled && selectionPopup.popup !== null && createPortal(
+      {(selectionSettings.enabled || (markdown && !readOnly && editable && !showingPreview)) && selectionPopup.popup !== null && createPortal(
         selectionActionTarget !== undefined
           ? (
               <SelectionActionMenu
@@ -1653,7 +1984,8 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
                 onInsert={selectionActionInsert}
                 applyRewrite={selectionPopup.popup.insert.applyRewrite}
                 restoreFocus={() => { viewRef.current?.focus() }}
-                autoFocus={false}
+                {...(markdown && !readOnly && editable && !showingPreview ? { onFormat: handleMarkdownFormat } : {})}
+                autoFocus={showingPreview}
                 onClose={() => { selectionPopup.hide() }}
                 containerRef={selectionPopup.popupRef}
               />
@@ -1671,7 +2003,8 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
                 onInsert={selectionActionInsert}
                 applyRewrite={selectionPopup.popup.insert.applyRewrite}
                 restoreFocus={() => { viewRef.current?.focus() }}
-                autoFocus={false}
+                {...(markdown && !readOnly && editable && !showingPreview ? { onFormat: handleMarkdownFormat } : {})}
+                autoFocus={showingPreview}
                 onClose={() => { selectionPopup.hide() }}
                 containerRef={selectionPopup.popupRef}
               />

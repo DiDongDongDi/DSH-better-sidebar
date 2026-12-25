@@ -1,3 +1,4 @@
+import type { HtmlPreviewServer } from '../../html-preview-server.ts'
 import type { Context } from '../../shared/context-types.ts'
 import type { GitGraphOptions } from '../../shared/git-types.ts'
 import type { ArchiveTasks } from '../archive/archive-route.ts'
@@ -16,7 +17,7 @@ import type { SidebarWorkflowRoutes } from './workflow-routes.ts'
  * `git.*`, `selection.*`, `changes.*`, `subagents.*`, `workflows.*`,
  * `teams.*`, `settings.*`, `open.*`, `archive.*`).
  */
-import { realpath } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, sep } from 'node:path'
 import { SettingsConflictError } from '@deepseek-ai/dsh-settings'
 import { FS_TREES_MAX_PATHS } from '../../shared/fs-batch.ts'
@@ -28,6 +29,7 @@ import {
   removeWorkspaceEntry,
   renameWorkspaceEntry,
 } from '../fs/fs-operations.ts'
+import { fileReadError } from '../fs/fs-read-error.ts'
 import { readPage, readText } from '../fs/fs-read.ts'
 import { searchFiles } from '../fs/fs-search.ts'
 import { createProbeGate, listDirectory, messageOf, parentOf, rootLabel } from '../fs/fs-tree.ts'
@@ -85,6 +87,7 @@ export function buildApi(
   getSettings: () => SidebarSettingsFace | undefined,
   archiveTasks: ArchiveTasks,
   mediaCaches: MediaCaches,
+  htmlPreview?: HtmlPreviewServer,
 ): Record<string, ApiMethod> {
   /**
    * Same-key sharing for the shared cwd path. Every file/Git route below
@@ -170,6 +173,22 @@ export function buildApi(
   const mediaApi = buildMediaApi(ctx, mediaCaches)
   return {
     ...mediaApi,
+    'html.previewUrl': async (payload) => {
+      if (htmlPreview === undefined)
+        throw new SidebarError('fs-error', 'html preview server is unavailable', 503)
+      const { cwd } = await cwdOf(payload)
+      const absolute = resolveTarget(cwd, requireString(payload, 'path'))
+      let info
+      try {
+        info = await stat(absolute)
+      }
+      catch (error) {
+        throw fileReadError(absolute, error)
+      }
+      if (!info.isFile())
+        throw new SidebarError('fs-error', 'not a file', 400)
+      return { url: await htmlPreview.publish(absolute) }
+    },
     'session.phase': async (payload) => {
       const sessionId = requireString(payload, 'sessionId')
       const session = ctx.sessions.get(sessionId)
@@ -349,10 +368,12 @@ export function buildApi(
     // owns both), and a destination that is never truncated.
     'fs.createFile': async (payload) => {
       const { cwd } = await cwdOf(payload)
+      const record = payload as { ensureDir?: unknown }
       return createWorkspaceFile({
         cwd,
         path: requireString(payload, 'path'),
         name: requireString(payload, 'name'),
+        ensureDir: record.ensureDir === true,
       })
     },
     // The tree row's delete (permanent — the host has no trash): recursive

@@ -5,10 +5,10 @@
  * already knows how to serve.
  */
 import { describe, expect, it } from 'vitest'
-import { createMarkdownPathImages, rewriteProseLocalImageUrls } from '../src/client/markdown-images.ts'
+import { createMarkdownPathImages, rewriteProseLocalImageUrls } from '../src/client/editor/markdown-images.ts'
 import { obsidianImageRoot, rewriteObsidianImageEmbeds } from '../src/client/markdown-obsidian.ts'
-import { parseMarkdownImageDir } from '../src/prefs-shared.ts'
-import type { SessionScope } from '../src/client/api.ts'
+import { parseMarkdownImageDir } from '../src/shared/prefs-shared.ts'
+import type { SessionScope } from '../src/client/shell/api.ts'
 
 const CWD = '/repo/notes'
 const FILE = '2026-11-28-热水器自动点火接线图.png'

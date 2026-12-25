@@ -8,15 +8,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { act } from 'react-dom/test-utils'
 import { renderRoot, setupReactAct } from './test-utils.ts'
-import { TextEditor } from '../src/client/TextEditor.tsx'
-import { createSidebarStore } from '../src/client/state.ts'
+import { TextEditor } from '../src/client/editor/text-editor.tsx'
+import { createSidebarStore } from '../src/client/shell/state.ts'
 import type { FileViewerProps } from '../src/client/service.ts'
 
 setupReactAct()
 
 const fsWrite = vi.fn()
-vi.mock('../src/client/api.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/client/api.ts')>()
+vi.mock('../src/client/shell/api.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/client/shell/api.ts')>()
   return {
     ...actual,
     api: { ...actual.api, fsWrite: (...args: unknown[]) => fsWrite(...args) },
