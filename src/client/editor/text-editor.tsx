@@ -1430,18 +1430,20 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     // updating `draft` re-parses and re-renders the entire markdown preview
     // (images, code blocks, mermaid diagrams, layout passes), flashing the page
     // on every click. Because `onClickCapture` calls `event.preventDefault()`
-    // on a React-controlled `<input>`, both the browser's canceled-activation
-    // step and React's `restoreControlledState` revert `target.checked` right
-    // after event dispatch; applying it in a microtask runs after both and
-    // before the next paint.
-    target.checked = nextChecked
-    queueMicrotask(() => {
+    // on a React-controlled `<input>`, real browsers run canceled-activation
+    // steps *after* the capture listener's microtask checkpoint, reverting
+    // `target.checked`. Re-applying in `requestAnimationFrame` runs after full
+    // event dispatch and React's `restoreControlledState`, yet before paint.
+    const syncChecked = (): void => {
       if (!target.isConnected || viewRef.current !== view)
         return
       const liveMarker = markdownTaskMarkers(view.state.doc.toString())[index]
       if (liveMarker !== undefined)
         target.checked = liveMarker.checked
-    })
+    }
+    target.checked = nextChecked
+    queueMicrotask(syncChecked)
+    requestAnimationFrame(syncChecked)
     if (inPlaceTaskTogglesRef.current.has(index))
       inPlaceTaskTogglesRef.current.delete(index)
     else
