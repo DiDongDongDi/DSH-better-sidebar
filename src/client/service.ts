@@ -474,9 +474,11 @@ export interface FileViewerProps {
   onReload?: () => void
   /**
    * Internal: the viewer reports a completed save so the host's disk-sync
-   * baseline stays aligned with bytes this editor just wrote.
+   * baseline stays aligned with bytes this editor just wrote. `skipReload`
+   * opts out of the preview-mode save-then-reload pass when the preview has
+   * already updated in place (e.g. toggling a markdown task checkbox).
    */
-  onSaved?: (saved: { content: string, mtimeMs?: number }) => void
+  onSaved?: (saved: { content: string, mtimeMs?: number, skipReload?: boolean }) => void
 }
 
 /**

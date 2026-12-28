@@ -55,6 +55,7 @@ afterEach(() => {
 describe('markdown preview task checkboxes', () => {
   it('enables the rendered tasks and writes the clicked one back to the file', async () => {
     const store = createSidebarStore()
+    const onSaved = vi.fn()
     const root = renderRoot(createElement(TextEditor, {
       ctx: {} as FileViewerProps['ctx'],
       store,
@@ -65,6 +66,7 @@ describe('markdown preview task checkboxes', () => {
       content: SOURCE,
       mtimeMs: 100,
       toolbar: 'host',
+      onSaved,
     }))
     try {
       const before = boxes(root.container)
@@ -96,6 +98,11 @@ describe('markdown preview task checkboxes', () => {
       expect(after.map(box => box.checked)).toEqual([false, true, true])
       expect(after[2]).toBe(before[2])
       expect(mutations).toHaveLength(0)
+      expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({
+        content: written,
+        mtimeMs: 999,
+        skipReload: true,
+      }))
       expect(fsWrite.mock.calls[0]![3]).toBe(100)
     } finally {
       root.unmount()

@@ -910,11 +910,19 @@ export function EditorHost(props: {
   // 'saved' (never a lingering 'saved' state) triggers exactly one reload, so
   // a preview-mode Ctrl+S shows the fresh content immediately. Edit mode is
   // left alone — reloading would remount the editor and drop the caret.
+  // Viewers that already updated the preview in place (e.g. toggling a task
+  // checkbox) pass `skipReload: true` via `onSaved` so the page does not flash.
   const prevSaveState = useRef<EditorToolbarState['saveState'] | undefined>(undefined)
+  const skipNextSavedReloadRef = useRef(false)
   useEffect(() => {
     const current = toolbar?.saveState
     if (prevSaveState.current !== 'saved' && current === 'saved' && toolbar?.mode === 'preview') {
-      setReloadSeq(sequence => sequence + 1)
+      if (skipNextSavedReloadRef.current) {
+        skipNextSavedReloadRef.current = false
+      }
+      else {
+        setReloadSeq(sequence => sequence + 1)
+      }
     }
     prevSaveState.current = current
   }, [toolbar?.saveState, toolbar?.mode])
@@ -943,15 +951,17 @@ export function EditorHost(props: {
   }, [toolbar?.saveState])
   useEffect(() => {
     savedBaselineRef.current = null
+    skipNextSavedReloadRef.current = false
     setDiskChanged(false)
   }, [path])
 
-  const onSaved = useCallback((saved: { content: string, mtimeMs?: number }): void => {
+  const onSaved = useCallback((saved: { content: string, mtimeMs?: number, skipReload?: boolean }): void => {
     savedBaselineRef.current = {
       path: pathRef.current,
       content: saved.content,
       mtimeMs: saved.mtimeMs,
     }
+    skipNextSavedReloadRef.current = saved.skipReload === true
     ignoreDiskUntilRef.current = Date.now() + 1000
     adoptGenRef.current += 1
     setDiskChanged(false)

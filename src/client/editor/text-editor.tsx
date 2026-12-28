@@ -1345,11 +1345,13 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       if (typeof result.mtimeMs === 'number')
         mtimeRef.current = result.mtimeMs
       savedTextRef.current = text
+      const keepPreviewInPlace = preservePreview && modeRef.current === 'preview'
       props.onSaved?.({
         content: text,
         ...(typeof result.mtimeMs === 'number'
           ? { mtimeMs: result.mtimeMs }
           : {}),
+        ...(keepPreviewInPlace ? { skipReload: true } : {}),
       })
       conflictRef.current = false
       setConflict(false)
@@ -1357,7 +1359,6 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       const live = liveDoc === sentDoc
         ? text
         : liveDoc.toString()
-      const keepPreviewInPlace = preservePreview && modeRef.current === 'preview'
       if (live !== text) {
         if (!keepPreviewInPlace)
           setDraft(live)

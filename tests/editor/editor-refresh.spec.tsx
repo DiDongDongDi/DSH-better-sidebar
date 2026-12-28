@@ -47,12 +47,14 @@ interface MockViewerProps {
   dirty?: boolean
   /** Report a hoisted toolbar (text-editor-like); false = pdf/image-like. */
   reportToolbar?: boolean
+  skipReloadOnSave?: boolean
   onToolbarState?: (state: any) => void
   onToolbarControls?: (controls: any) => void
+  onSaved?: FileViewerProps['onSaved']
 }
 
 /** A viewer that hoists a real toolbar (mode toggle + save state). */
-function MockTextViewer({ initialMode = 'preview', dirty = false, reportToolbar = true, onToolbarState, onToolbarControls }: MockViewerProps) {
+function MockTextViewer({ initialMode = 'preview', dirty = false, reportToolbar = true, skipReloadOnSave = false, onToolbarState, onToolbarControls, onSaved }: MockViewerProps) {
   const [mode, setMode] = useState(initialMode)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle')
   useEffect(() => {
@@ -77,15 +79,20 @@ function MockTextViewer({ initialMode = 'preview', dirty = false, reportToolbar 
       onToolbarControls?.({
         setMode,
         // A synchronous save (saving then saved in one batch) drives the edge.
-        save: () => { setSaveState('saving'); setSaveState('saved') },
+        save: () => {
+          setSaveState('saving')
+          if (skipReloadOnSave)
+            onSaved?.({ content: 'hello', mtimeMs: 123, skipReload: true })
+          setSaveState('saved')
+        },
       })
       return () => { onToolbarControls?.(null) }
     }
-  }, [onToolbarControls, reportToolbar])
+  }, [onToolbarControls, onSaved, reportToolbar, skipReloadOnSave])
   return createElement('div', null, `mock-${mode}`)
 }
 
-function setup(initialMode: 'preview' | 'edit' = 'preview', dirty = false, reportToolbar = true): {
+function setup(initialMode: 'preview' | 'edit' = 'preview', dirty = false, reportToolbar = true, skipReloadOnSave = false): {
   ctx: Context
   fileTab: () => SidebarTab
 } {
@@ -106,8 +113,10 @@ function setup(initialMode: 'preview' | 'edit' = 'preview', dirty = false, repor
       initialMode,
       dirty,
       reportToolbar,
+      skipReloadOnSave,
       onToolbarState: props.onToolbarState,
       onToolbarControls: props.onToolbarControls,
+      onSaved: props.onSaved,
     }),
   })
   store.setSession('editor-home-session')
@@ -298,6 +307,22 @@ describe('editorHost refresh (issue #167)', () => {
       click(save)
       await act(async () => { await Promise.resolve() })
       expect(reads()).toBe(2)
+    }
+    finally {
+      unmount()
+    }
+  })
+
+  it('c2: an in-place preview save (skipReload) does not reload the viewer', async () => {
+    const { ctx, fileTab } = setup('preview', false, true, true)
+    const { container, unmount } = mount(ctx, fileTab)
+    try {
+      await act(async () => { await Promise.resolve() })
+      expect(reads()).toBe(1)
+      const save = container.querySelector('button[aria-label="Save"]') as HTMLButtonElement
+      click(save)
+      await act(async () => { await Promise.resolve() })
+      expect(reads()).toBe(1)
     }
     finally {
       unmount()
