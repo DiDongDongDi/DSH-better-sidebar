@@ -73,8 +73,15 @@ describe('markdown preview task checkboxes', () => {
       expect(before.every(box => box.disabled)).toBe(false)
       expect(before.map(box => box.dataset.dshTaskIndex)).toEqual(['0', '1', '2'])
 
+      // Observe DOM mutations under the preview container to verify the toggle
+      // flips the checkbox in place without re-rendering the markdown tree.
+      const mutations: MutationRecord[] = []
+      const observer = new MutationObserver((records) => { mutations.push(...records) })
+      observer.observe(root.container, { childList: true, subtree: true })
+
       await act(async () => { before[2]!.click() })
       await act(async () => { await Promise.resolve() })
+      observer.disconnect()
 
       expect(fsWrite).toHaveBeenCalledTimes(1)
       const written = fsWrite.mock.calls[0]![2] as string
@@ -84,10 +91,68 @@ describe('markdown preview task checkboxes', () => {
       expect(written).toContain('- [ ] in code')
       expect(written).toContain('- [x] gamma')
       expect(written).not.toContain('- [ ] gamma')
-      // The preview follows the saved text instead of snapping back to the
-      // pre-click document while the host reload is still in flight.
-      expect(boxes(root.container).map(box => box.checked)).toEqual([false, true, true])
+      // The preview follows the saved text in place without rebuilding the DOM.
+      const after = boxes(root.container)
+      expect(after.map(box => box.checked)).toEqual([false, true, true])
+      expect(after[2]).toBe(before[2])
+      expect(mutations).toHaveLength(0)
       expect(fsWrite.mock.calls[0]![3]).toBe(100)
+    } finally {
+      root.unmount()
+    }
+  })
+
+  it('queues rapid consecutive toggles while a save is in flight without re-rendering', async () => {
+    let resolveFirst!: (value: { ok: boolean, mtimeMs: number }) => void
+    const firstSave = new Promise<{ ok: boolean, mtimeMs: number }>((resolve) => {
+      resolveFirst = resolve
+    })
+    fsWrite
+      .mockReturnValueOnce(firstSave)
+      .mockResolvedValueOnce({ ok: true, mtimeMs: 1001 })
+
+    const store = createSidebarStore()
+    const root = renderRoot(createElement(TextEditor, {
+      ctx: {} as FileViewerProps['ctx'],
+      store,
+      scope: { sessionId: 's1', cwd: '/p' },
+      path: '/p/tasks.md',
+      title: 'tasks.md',
+      viewerId: 'markdown',
+      content: SOURCE,
+      mtimeMs: 100,
+      toolbar: 'host',
+    }))
+    try {
+      const before = boxes(root.container)
+      const mutations: MutationRecord[] = []
+      const observer = new MutationObserver((records) => { mutations.push(...records) })
+      observer.observe(root.container, { childList: true, subtree: true })
+
+      // Click the first checkbox (starts fsWrite #1), then immediately click
+      // the third checkbox before fsWrite #1 resolves.
+      await act(async () => { before[0]!.click() })
+      await act(async () => { before[2]!.click() })
+
+      expect(boxes(root.container).map(box => box.checked)).toEqual([true, true, true])
+      expect(fsWrite).toHaveBeenCalledTimes(1)
+      expect(fsWrite.mock.calls[0]![2]).toContain('- [x] alpha')
+      expect(fsWrite.mock.calls[0]![2]).toContain('- [ ] gamma')
+
+      // Settling the first write flushes the pending toggle automatically.
+      await act(async () => {
+        resolveFirst({ ok: true, mtimeMs: 1000 })
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      observer.disconnect()
+
+      expect(fsWrite).toHaveBeenCalledTimes(2)
+      expect(fsWrite.mock.calls[1]![2]).toContain('- [x] alpha')
+      expect(fsWrite.mock.calls[1]![2]).toContain('- [x] gamma')
+      expect(fsWrite.mock.calls[1]![3]).toBe(1000)
+      expect(boxes(root.container).map(box => box.checked)).toEqual([true, true, true])
+      expect(mutations).toHaveLength(0)
     } finally {
       root.unmount()
     }

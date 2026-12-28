@@ -298,6 +298,16 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
    */
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const savingRef = useRef(false)
+  /**
+   * Preview task checkboxes flipped directly in the DOM without re-rendering
+   * the whole markdown preview. Cleared whenever `previewText` is rebuilt.
+   */
+  const inPlaceTaskTogglesRef = useRef<Set<number>>(new Set())
+  /**
+   * A preview task toggle landed while a save was in flight; flush the updated
+   * document right after the active write settles without rebuilding preview.
+   */
+  const pendingTaskSaveRef = useRef(false)
   /** Pending autosave debounce. Cleared by a manual save, a conflict, unmount,
    *  and by the timer itself. */
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -569,6 +579,8 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     setDirty(false)
     setSaveState('idle')
     setConflict(false)
+    inPlaceTaskTogglesRef.current.clear()
+    pendingTaskSaveRef.current = false
     // The freshly loaded bytes are the new save baseline.
     mtimeRef.current = props.mtimeMs ?? null
     savedTextRef.current = content ?? null
@@ -1235,7 +1247,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     const doc = view.state.doc
     let target: number | undefined
     if (sync.text !== null) {
-      const lines = linesOfSelection(mdText, sync.text)
+      const lines = linesOfSelection(doc.toString(), sync.text)
       if (lines !== null)
         target = doc.line(Math.min(lines.start, doc.lines)).from
     }
@@ -1288,6 +1300,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   // them until the surface's MutationObserver re-runs (a microtask later,
   // i.e. after a synchronous caller has already looked).
   useEffect(() => {
+    inPlaceTaskTogglesRef.current.clear()
     const view = viewRef.current
     if (view === null) { setDraft(null); return }
     const live = view.state.doc.toString()
@@ -1296,19 +1309,24 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       : live)
   }, [mode, content])
 
-  const save = (origin: 'manual' | 'auto' = 'manual'): void => {
+  const save = (
+    origin: 'manual' | 'auto' = 'manual',
+    options?: { preservePreview?: boolean },
+  ): void => {
     const view = viewRef.current
     if (view === null || savingRef.current)
       return
     if (origin === 'auto' && (!autoSaveEnabledRef.current || conflictRef.current))
       return
     cancelAutoSave()
+    const preservePreview = options?.preservePreview === true
     // The bytes this request writes: the same string becomes the baseline text
     // once the host accepts it (the draft may keep changing while in flight).
     const sentDoc = view.state.doc
     const text = sentDoc.toString()
     if (origin === 'auto' && savedTextRef.current !== null && sameDocument(text, savedTextRef.current)) {
-      setDraft(null)
+      if (!preservePreview)
+        setDraft(null)
       setDirty(false)
       setSaveState('idle')
       clearDraftBackup(scope.sessionId, path)
@@ -1339,14 +1357,25 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       const live = liveDoc === sentDoc
         ? text
         : liveDoc.toString()
+      const keepPreviewInPlace = preservePreview && modeRef.current === 'preview'
       if (live !== text) {
-        setDraft(live)
+        if (!keepPreviewInPlace)
+          setDraft(live)
         setSaveState('idle')
-        scheduleAutoSave()
+        if (pendingTaskSaveRef.current && modeRef.current === 'preview') {
+          pendingTaskSaveRef.current = false
+          save('manual', { preservePreview: true })
+        }
+        else {
+          scheduleAutoSave()
+        }
       }
       else {
-        const loaded = contentRef.current
-        setDraft(loaded !== undefined && sameDocument(text, loaded) ? null : text)
+        pendingTaskSaveRef.current = false
+        if (!keepPreviewInPlace) {
+          const loaded = contentRef.current
+          setDraft(loaded !== undefined && sameDocument(text, loaded) ? null : text)
+        }
         setDirty(false)
         setSaveState('saved')
         clearDraftBackup(scope.sessionId, path)
@@ -1354,6 +1383,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       setGitRevision(value => value + 1)
     }).catch((error: unknown) => {
       savingRef.current = false
+      pendingTaskSaveRef.current = false
       if (viewRef.current !== view)
         return
       if (error instanceof SidebarApiError && error.code === 'fs-conflict') {
@@ -1378,9 +1408,9 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     openSearchPanel(view)
   }
 
-  const togglePreviewTask = (index: number): void => {
+  const togglePreviewTask = (index: number, target: HTMLInputElement): void => {
     const view = viewRef.current
-    if (view === null || savingRef.current)
+    if (view === null || readOnly || conflictRef.current)
       return
     const current = view.state.doc.toString()
     const marker = markdownTaskMarkers(current)[index]
@@ -1391,11 +1421,35 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       return
     if ((currentChar !== ' ') !== marker.checked)
       return
+    const nextChecked = !marker.checked
     view.dispatch({
-      changes: { from: marker.from, to: marker.to, insert: marker.checked ? ' ' : 'x' },
+      changes: { from: marker.from, to: marker.to, insert: nextChecked ? 'x' : ' ' },
     })
-    setDraft(view.state.doc.toString())
-    save()
+    // Flip the rendered checkbox in place instead of calling `setDraft(...)`:
+    // updating `draft` re-parses and re-renders the entire markdown preview
+    // (images, code blocks, mermaid diagrams, layout passes), flashing the page
+    // on every click. Because `onClickCapture` calls `event.preventDefault()`
+    // on a React-controlled `<input>`, both the browser's canceled-activation
+    // step and React's `restoreControlledState` revert `target.checked` right
+    // after event dispatch; applying it in a microtask runs after both and
+    // before the next paint.
+    target.checked = nextChecked
+    queueMicrotask(() => {
+      if (!target.isConnected || viewRef.current !== view)
+        return
+      const liveMarker = markdownTaskMarkers(view.state.doc.toString())[index]
+      if (liveMarker !== undefined)
+        target.checked = liveMarker.checked
+    })
+    if (inPlaceTaskTogglesRef.current.has(index))
+      inPlaceTaskTogglesRef.current.delete(index)
+    else
+      inPlaceTaskTogglesRef.current.add(index)
+    if (savingRef.current) {
+      pendingTaskSaveRef.current = true
+      return
+    }
+    save('manual', { preservePreview: true })
   }
 
   /**
@@ -1471,30 +1525,12 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   const previewText = markdown
     ? rewriteLocalMarkdownLinks(previewMdText, path, scope.cwd)
     : previewMdText
+  const lastPreviewTextRef = useRef(previewText)
+  if (lastPreviewTextRef.current !== previewText) {
+    lastPreviewTextRef.current = previewText
+    inPlaceTaskTogglesRef.current.clear()
+  }
   useImageMarkdownSource(mdRef, markdown && mode === 'preview' ? mdText : undefined)
-
-  useLayoutEffect(() => {
-    if (!markdown || mode !== 'preview')
-      return
-    const root = mdRef.current
-    const view = viewRef.current
-    if (root === null || view === null)
-      return
-    const boxes = [...root.querySelectorAll<HTMLInputElement>('li.task-list-item input[type="checkbox"]')]
-    const markers = markdownTaskMarkers(view.state.doc.toString())
-    const aligned = boxes.length === markers.length
-      && boxes.every((box, i) => box.checked === markers[i]?.checked)
-    for (const [index, box] of boxes.entries()) {
-      if (aligned) {
-        box.disabled = false
-        box.dataset.dshTaskIndex = String(index)
-      }
-      else {
-        box.disabled = true
-        delete box.dataset.dshTaskIndex
-      }
-    }
-  }, [markdown, mode, previewText, taskBind])
 
   // Cmd+Opt+U / Ctrl+Alt+U: hierarchically number markdown headings.
   useEffect(() => {
@@ -1621,6 +1657,40 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
         : <MarkdownText {...markdownTextProps(previewText, codeLabels, htmlMedia.pathImages)} />
   ), [htmlInfo, htmlMedia, codeLabels, hasMermaid, previewText])
 
+  useLayoutEffect(() => {
+    if (!markdown || mode !== 'preview')
+      return
+    const root = mdRef.current
+    const view = viewRef.current
+    if (root === null || view === null)
+      return
+    const boxes = [...root.querySelectorAll<HTMLInputElement>('li.task-list-item input[type="checkbox"]')]
+    const markers = markdownTaskMarkers(view.state.doc.toString())
+    const toggled = inPlaceTaskTogglesRef.current
+    const aligned = boxes.length === markers.length
+      && boxes.every((box, i) => {
+        const expected = markers[i]?.checked
+        if (expected === undefined)
+          return false
+        if (box.checked === expected)
+          return true
+        return toggled.has(i) && box.checked !== expected
+      })
+    for (const [index, box] of boxes.entries()) {
+      if (aligned) {
+        const expected = markers[index]!.checked
+        if (box.checked !== expected)
+          box.checked = expected
+        box.disabled = false
+        box.dataset.dshTaskIndex = String(index)
+      }
+      else {
+        box.disabled = true
+        delete box.dataset.dshTaskIndex
+      }
+    }
+  }, [markdown, mode, previewBody, taskBind])
+
   const handlePreviewContextMenu = (event: React.MouseEvent<HTMLDivElement>): void => {
     const sel = window.getSelection()
     if (sel === null || sel.isCollapsed || sel.anchorNode === null || sel.focusNode === null) {
@@ -1638,7 +1708,8 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       return
     }
     event.preventDefault()
-    const lines = linesOfSelection(mdText, text)
+    const source = viewRef.current !== null ? viewRef.current.state.doc.toString() : mdText
+    const lines = linesOfSelection(source, text)
     setSelectionActionTarget(resolverRef.current?.())
     selectionPopup.show(
       selectionInsertOf(path, scope.cwd, lines ?? undefined, text),
@@ -1886,7 +1957,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
               return
             event.preventDefault()
             event.stopPropagation()
-            togglePreviewTask(index)
+            togglePreviewTask(index, target)
           }}
           onContextMenu={handlePreviewContextMenu}
           onScroll={(event) => {
