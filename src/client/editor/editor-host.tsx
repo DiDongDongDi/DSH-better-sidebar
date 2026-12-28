@@ -722,6 +722,7 @@ export function EditorHost(props: {
     // Aborts the matched viewer's `load` when the editor tears down (tab
     // closed, path changed, session switched) or re-matches the viewer.
     const controller = new AbortController()
+    savedBaselineRef.current = null
     setLoad({ status: 'loading' })
     setFileErrorAction(null)
     const mediaUrlOf = (): string => mediaUrl(scope, path)
@@ -933,18 +934,35 @@ export function EditorHost(props: {
   loadRef.current = load
   const ignoreDiskUntilRef = useRef(0)
   const adoptGenRef = useRef(0)
+  const savedBaselineRef = useRef<{ path: string, content: string, mtimeMs?: number } | null>(null)
   const [diskChanged, setDiskChanged] = useState(false)
   useEffect(() => {
     if (toolbar?.saveState === 'saving' || toolbar?.saveState === 'saved') {
       ignoreDiskUntilRef.current = Date.now() + 1000
     }
   }, [toolbar?.saveState])
-  useEffect(() => { setDiskChanged(false) }, [path])
+  useEffect(() => {
+    savedBaselineRef.current = null
+    setDiskChanged(false)
+  }, [path])
+
+  const onSaved = useCallback((saved: { content: string, mtimeMs?: number }): void => {
+    savedBaselineRef.current = {
+      path: pathRef.current,
+      content: saved.content,
+      mtimeMs: saved.mtimeMs,
+    }
+    ignoreDiskUntilRef.current = Date.now() + 1000
+    adoptGenRef.current += 1
+    setDiskChanged(false)
+  }, [])
 
   const adoptDisk = useCallback((): void => {
     const filePath = pathRef.current
     const current = loadRef.current
     if (filePath === '' || current.status !== 'ready')
+      return
+    if (toolbarRef.current?.saveState === 'saving')
       return
     const gen = ++adoptGenRef.current
     void api.fsRead(scopeRef.current, filePath).then((result) => {
@@ -953,19 +971,42 @@ export function EditorHost(props: {
       const latest = loadRef.current
       if (latest.status !== 'ready')
         return
+      if (toolbarRef.current?.saveState === 'saving')
+        return
       const dirty = toolbarRef.current?.dirty === true
+      const savedBaseline = savedBaselineRef.current !== null && savedBaselineRef.current.path === filePath
+        ? savedBaselineRef.current
+        : null
+      const baselineMtime = savedBaseline !== null
+        ? savedBaseline.mtimeMs
+        : latest.mtimeMs
       if (result.kind !== 'text') {
         if (dirty) {
           setDiskChanged(true)
           return
         }
-        if (result.mtimeMs !== latest.mtimeMs)
+        if (result.mtimeMs !== baselineMtime)
           setReloadSeq(sequence => sequence + 1)
         return
       }
-      const loaded = latest.content
+      const loaded = savedBaseline !== null
+        ? savedBaseline.content
+        : latest.content
       const sameText = loaded !== undefined && sameDocument(result.content, loaded)
-      if (sameText && result.mtimeMs === latest.mtimeMs) {
+      if (sameText && result.mtimeMs === baselineMtime) {
+        setDiskChanged(false)
+        return
+      }
+      if (sameText) {
+        if (savedBaseline !== null) {
+          savedBaselineRef.current = {
+            ...savedBaseline,
+            mtimeMs: result.mtimeMs,
+          }
+        }
+        setLoad(prev => prev.status === 'ready'
+          ? { ...prev, mtimeMs: result.mtimeMs, size: result.size }
+          : prev)
         setDiskChanged(false)
         return
       }
@@ -973,18 +1014,13 @@ export function EditorHost(props: {
         setDiskChanged(true)
         return
       }
-      if (sameText) {
-        setLoad(prev => prev.status === 'ready'
-          ? { ...prev, mtimeMs: result.mtimeMs, size: result.size }
-          : prev)
-        setDiskChanged(false)
-        return
-      }
       if (latest.viewer.id === 'html' && toolbarRef.current?.mode !== 'edit') {
+        savedBaselineRef.current = null
         setDiskChanged(false)
         setReloadSeq(sequence => sequence + 1)
         return
       }
+      savedBaselineRef.current = null
       setLoad(prev => prev.status === 'ready'
         ? { ...prev, content: result.content, size: result.size, mtimeMs: result.mtimeMs }
         : prev)
@@ -1005,12 +1041,10 @@ export function EditorHost(props: {
   onDiskChange.current = (names) => {
     if (Date.now() < ignoreDiskUntilRef.current)
       return
+    if (toolbarRef.current?.saveState === 'saving')
+      return
     if (!diskEventTargetsFile(names, pathRef.current))
       return
-    if (toolbarRef.current?.dirty === true) {
-      setDiskChanged(true)
-      return
-    }
     adoptDisk()
   }
   useFileDiskWatch({
@@ -1443,6 +1477,7 @@ export function EditorHost(props: {
             onToolbarState,
             onToolbarControls,
             onReload: refreshFile,
+            onSaved,
             ...{ resolveSelectionTarget },
           })}
         </div>

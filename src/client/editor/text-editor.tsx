@@ -1327,6 +1327,12 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       if (typeof result.mtimeMs === 'number')
         mtimeRef.current = result.mtimeMs
       savedTextRef.current = text
+      props.onSaved?.({
+        content: text,
+        ...(typeof result.mtimeMs === 'number'
+          ? { mtimeMs: result.mtimeMs }
+          : {}),
+      })
       conflictRef.current = false
       setConflict(false)
       const liveDoc = view.state.doc

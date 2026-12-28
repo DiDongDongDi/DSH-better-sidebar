@@ -472,6 +472,11 @@ export interface FileViewerProps {
   onToolbarControls?: (controls: EditorToolbarControls | null) => void
   /** Internal: reload the file from disk (the save-conflict banner's action). */
   onReload?: () => void
+  /**
+   * Internal: the viewer reports a completed save so the host's disk-sync
+   * baseline stays aligned with bytes this editor just wrote.
+   */
+  onSaved?: (saved: { content: string, mtimeMs?: number }) => void
 }
 
 /**
