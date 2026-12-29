@@ -440,6 +440,7 @@ export const fr: Record<string, string> = {
   referenceFile: '@fichier',
   referenceTabInChat: 'Mentionner ce fichier dans le champ de saisie',
   addToConversation: 'Ajouter à la discussion',
+  previewImage: 'Aperçu de l’image',
   quoteImageMarkdown: 'Citer le Markdown dans la discussion',
   quoteChip: 'Citation {where}',
   copyRelative: 'Copier le chemin relatif',

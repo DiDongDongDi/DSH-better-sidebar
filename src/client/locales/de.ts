@@ -434,6 +434,7 @@ export const de: Record<string, string> = {
   referenceFile: '@Datei',
   referenceTabInChat: 'Diese Datei im Eingabefeld erwähnen',
   addToConversation: 'Zur Unterhaltung hinzufügen',
+  previewImage: 'Bild in der Vorschau anzeigen',
   quoteImageMarkdown: 'Markdown in die Unterhaltung zitieren',
   quoteChip: 'Zitat {where}',
   copyRelative: 'Relativen Pfad kopieren',

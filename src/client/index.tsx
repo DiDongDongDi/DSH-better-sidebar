@@ -20,7 +20,7 @@ import { createRoot } from 'react-dom/client'
 import { DRAWIO_OPEN_FILE_EVENT, drawioEditTarget, resolveDrawioOpen } from './drawio-edit.ts'
 import { excalidrawEditTarget, resolveExcalidrawSource } from './excalidraw-edit.ts'
 import { quoteImageMarkdown, registerImageMarkdownMenu, type ImageContextMenus } from './image-markdown-menu.ts'
-import { registerImagePreview } from './image-preview.ts'
+import { openImagePreview, registerImagePreview, type ImagePreviewOptions } from './image-preview.ts'
 import { registerHostImageZoom } from './image-viewer-zoom.ts'
 import { addressBaseOf } from './shell/address-base.ts'
 import { fileAddressFor } from './shell/resource-address.ts'
@@ -663,99 +663,101 @@ export function apply(ctx: Context): void {
     // link interception below: an image may sit inside an `<a href>` (a saved
     // sidechat image), and `defaultPrevented` is what keeps the link takeover
     // from opening a second surface for the same click.
+    const imagePreviewOptions: ImagePreviewOptions = {
+      // A markdown SVG rendered beside a `.drawio` can jump to the
+      // drawio board. The board claims that file address, so opening
+      // it is the edit surface — this overlay only ever previews.
+      drawioEdit: async (image) => {
+        const target = drawioEditTarget(image.src, sidebarStore.getSnapshot().sessionId)
+        if (target === null) return null
+        // `drawio-board` is dsh-drawio's tab kind. Probing a `.drawio`
+        // name asks whether that plugin is loaded — a plain `.svg` is
+        // not claimed (claiming every SVG would steal image preview).
+        const root = addressBaseOf(ctx, target.sessionId) ?? target.cwd
+        const address = fileAddressFor(target.sessionId, root, 'probe.drawio')
+        if (claimingNativeKind(ctx, address) !== 'drawio-board') return null
+        const plan = await resolveDrawioOpen(target, image.src, root)
+        if (plan === null) return null
+        return {
+          label: 'Edit in Draw.io',
+          run: () => {
+            if (plan.kind === 'native') {
+              openSidebarFile(
+                ctx,
+                plan.sessionId,
+                plan.path,
+                plan.cwd === undefined ? {} : { cwd: plan.cwd },
+              )
+              return
+            }
+            window.dispatchEvent(new CustomEvent(DRAWIO_OPEN_FILE_EVENT, {
+              detail: {
+                path: plan.path,
+                edit: true,
+                ...(plan.root !== undefined ? { root: plan.root } : {}),
+              },
+            }))
+          },
+        }
+      },
+      excalidrawEdit: async (image) => {
+        const target = excalidrawEditTarget(image.src, sidebarStore.getSnapshot().sessionId)
+        if (target === null) return null
+        // `excalidraw` is dsh-excalidraw-canvas's native tab kind. The
+        // plugin also registers a better-sidebar file viewer, which is
+        // the path used when the native tab registry is unavailable or
+        // ranks the editor first.
+        const root = addressBaseOf(ctx, target.sessionId) ?? target.cwd
+        const address = fileAddressFor(target.sessionId, root, 'probe.excalidraw')
+        const nativeClaim = claimingNativeKind(ctx, address) === 'excalidraw'
+        let fileViewerClaim = false
+        try {
+          const betterSidebar = ctx.get('betterSidebar') as {
+            getFileViewers?: () => readonly { id: string; exts?: readonly string[] }[]
+            isViewerEnabled?: (id: string) => boolean
+          } | undefined
+          fileViewerClaim = betterSidebar?.getFileViewers?.().some((viewer) => {
+            const matches = viewer.exts?.some((ext) => ext.replace(/^\./, '').toLowerCase() === 'excalidraw') === true
+            return matches && (betterSidebar.isViewerEnabled?.(viewer.id) ?? true)
+          }) === true
+        } catch {
+          fileViewerClaim = false
+        }
+        if (!nativeClaim && !fileViewerClaim) return null
+        const source = await resolveExcalidrawSource(target)
+        if (source === null) return null
+        return {
+          label: 'Edit in Excalidraw',
+          run: () => {
+            const openScene = (): void => {
+              openSidebarFile(
+                ctx,
+                target.sessionId,
+                target.path,
+                target.cwd === undefined ? {} : { cwd: target.cwd },
+              )
+            }
+            if (source.kind === 'sibling') {
+              openScene()
+              return
+            }
+            const scope = {
+              sessionId: target.sessionId,
+              ...(target.cwd !== undefined ? { cwd: target.cwd } : {}),
+            }
+            void api.fsWrite(scope, target.path, source.sceneJson, null).then(
+              () => { openScene() },
+              (error) => { fail('excalidraw extract', error) },
+            )
+          },
+        }
+      },
+    }
+
     ctx.effect(
       () => {
         try {
-          return registerImagePreview({
-            // A markdown SVG rendered beside a `.drawio` can jump to the
-            // drawio board. The board claims that file address, so opening
-            // it is the edit surface — this overlay only ever previews.
-            drawioEdit: async (image) => {
-              const target = drawioEditTarget(image.src, sidebarStore.getSnapshot().sessionId)
-              if (target === null) return null
-              // `drawio-board` is dsh-drawio's tab kind. Probing a `.drawio`
-              // name asks whether that plugin is loaded — a plain `.svg` is
-              // not claimed (claiming every SVG would steal image preview).
-              const root = addressBaseOf(ctx, target.sessionId) ?? target.cwd
-              const address = fileAddressFor(target.sessionId, root, 'probe.drawio')
-              if (claimingNativeKind(ctx, address) !== 'drawio-board') return null
-              const plan = await resolveDrawioOpen(target, image.src, root)
-              if (plan === null) return null
-              return {
-                label: 'Edit in Draw.io',
-                run: () => {
-                  if (plan.kind === 'native') {
-                    openSidebarFile(
-                      ctx,
-                      plan.sessionId,
-                      plan.path,
-                      plan.cwd === undefined ? {} : { cwd: plan.cwd },
-                    )
-                    return
-                  }
-                  window.dispatchEvent(new CustomEvent(DRAWIO_OPEN_FILE_EVENT, {
-                    detail: {
-                      path: plan.path,
-                      edit: true,
-                      ...(plan.root !== undefined ? { root: plan.root } : {}),
-                    },
-                  }))
-                },
-              }
-            },
-            excalidrawEdit: async (image) => {
-              const target = excalidrawEditTarget(image.src, sidebarStore.getSnapshot().sessionId)
-              if (target === null) return null
-              // `excalidraw` is dsh-excalidraw-canvas's native tab kind. The
-              // plugin also registers a better-sidebar file viewer, which is
-              // the path used when the native tab registry is unavailable or
-              // ranks the editor first.
-              const root = addressBaseOf(ctx, target.sessionId) ?? target.cwd
-              const address = fileAddressFor(target.sessionId, root, 'probe.excalidraw')
-              const nativeClaim = claimingNativeKind(ctx, address) === 'excalidraw'
-              let fileViewerClaim = false
-              try {
-                const betterSidebar = ctx.get('betterSidebar') as {
-                  getFileViewers?: () => readonly { id: string; exts?: readonly string[] }[]
-                  isViewerEnabled?: (id: string) => boolean
-                } | undefined
-                fileViewerClaim = betterSidebar?.getFileViewers?.().some((viewer) => {
-                  const matches = viewer.exts?.some((ext) => ext.replace(/^\./, '').toLowerCase() === 'excalidraw') === true
-                  return matches && (betterSidebar.isViewerEnabled?.(viewer.id) ?? true)
-                }) === true
-              } catch {
-                fileViewerClaim = false
-              }
-              if (!nativeClaim && !fileViewerClaim) return null
-              const source = await resolveExcalidrawSource(target)
-              if (source === null) return null
-              return {
-                label: 'Edit in Excalidraw',
-                run: () => {
-                  const openScene = (): void => {
-                    openSidebarFile(
-                      ctx,
-                      target.sessionId,
-                      target.path,
-                      target.cwd === undefined ? {} : { cwd: target.cwd },
-                    )
-                  }
-                  if (source.kind === 'sibling') {
-                    openScene()
-                    return
-                  }
-                  const scope = {
-                    sessionId: target.sessionId,
-                    ...(target.cwd !== undefined ? { cwd: target.cwd } : {}),
-                  }
-                  void api.fsWrite(scope, target.path, source.sceneJson, null).then(
-                    () => { openScene() },
-                    (error) => { fail('excalidraw extract', error) },
-                  )
-                },
-              }
-            },
-          })
+          return registerImagePreview(imagePreviewOptions)
         } catch (error) {
           fail('image preview', error)
           return () => {}
@@ -764,9 +766,9 @@ export function apply(ctx: Context): void {
       'dsh-better-sidebar: markdown image preview',
     )
 
-    // Right-click a picture → quote its markdown into the composer. Plugin
-    // surfaces open the host image menu when that service exists; the quote
-    // action is also registered for pictures the host conversation already menus.
+    // Right-click a picture → preview or quote its markdown into the composer.
+    // Plugin surfaces open the host image menu when that service exists; the
+    // actions are also registered for pictures the host conversation already menus.
     ctx.effect(
       () => {
         try {
@@ -774,14 +776,27 @@ export function apply(ctx: Context): void {
           try {
             menus = ctx.get('contextMenus') as ImageContextMenus | undefined
           } catch {
-            // Older hosts have no image menu service; the fallback menu still quotes.
+            // Older hosts have no image menu service; the fallback menu still works.
             menus = undefined
           }
-          return registerImageMarkdownMenu({
+          let closePreview: (() => void) | null = null
+          const disposeMenu = registerImageMarkdownMenu({
             menus,
             sessionId: () => sidebarStore.getSnapshot().sessionId,
             quote: (sessionId, markdown) => { quoteImageMarkdown(ctx, sessionId, markdown) },
+            preview: (target) => {
+              closePreview?.()
+              closePreview = openImagePreview(target, {
+                ...imagePreviewOptions,
+                onClose: () => { closePreview = null },
+              })
+            },
           })
+          return () => {
+            disposeMenu()
+            closePreview?.()
+            closePreview = null
+          }
         } catch (error) {
           fail('image markdown menu', error)
           return () => {}

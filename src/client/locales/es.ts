@@ -151,6 +151,7 @@ export const es: Record<string, string> = {
   newMarkdownCreate: 'Crear',
   newMarkdownFile: 'Nuevo Markdown',
   newMarkdownPlaceholder: 'Nombre del archivo (vacío = automático, añade .md)',
+  previewImage: 'Vista previa de la imagen',
   quoteImageMarkdown: 'Citar Markdown en la conversación',
   referenceTabInChat: 'Mencionar este archivo en el campo de entrada',
   settingsMarkdownImageDirDesc: 'Resuelve ![[nombre.png]] en esta carpeta. Una ruta relativa parte de la raíz del proyecto (por defecto images); una ruta absoluta se usa tal cual',

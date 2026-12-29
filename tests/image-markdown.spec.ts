@@ -158,4 +158,90 @@ describe('image markdown menu', () => {
     })).toBe('![cat](/proj/images/cat.png)')
     expect(markdownFromImageMenuTarget({ url: 'blob:https://app/1' })).toBeUndefined()
   })
+
+  it('offers preview image in fallback menu on markdown live-mode image', () => {
+    const quote = vi.fn()
+    const preview = vi.fn()
+    disposers.push(registerImageMarkdownMenu({
+      quote,
+      preview,
+      sessionId: () => 'session-1',
+    }))
+    const root = document.createElement('div')
+    root.setAttribute('data-dsh-better-sidebar', '')
+    const editor = document.createElement('div')
+    editor.setAttribute('data-editor-mode', 'live')
+    editor.innerHTML = `<span class="cm-live-image-frame"><img class="cm-live-image" src="${SRC}" alt="cat"></span>`
+    root.appendChild(editor)
+    document.body.appendChild(root)
+    const image = editor.querySelector('img') as HTMLImageElement
+
+    const event = contextMenu(image)
+    expect(event.defaultPrevented).toBe(true)
+    const items = [...document.body.querySelectorAll<HTMLButtonElement>('[data-dsh-image-markdown-menu] [role="menuitem"]')]
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Preview image',
+      'Quote Markdown into the conversation',
+    ])
+    items[0]?.click()
+    expect(preview).toHaveBeenCalledWith({
+      src: SRC,
+      alt: 'cat',
+      markdown: '![cat](/proj/images/cat.png)',
+    })
+    expect(quote).not.toHaveBeenCalled()
+    expect(document.body.querySelector('[data-dsh-image-markdown-menu]')).toBeNull()
+  })
+
+  it('offers preview-image in host menu and omits it inside fullscreen preview overlay', () => {
+    const quote = vi.fn()
+    const preview = vi.fn()
+    const open = vi.fn()
+    let resolve: ((target: ImageMenuValue) => ReadonlyArray<{ id: string; label: string; run: () => void }>) | undefined
+    disposers.push(registerImageMarkdownMenu({
+      quote,
+      preview,
+      sessionId: () => 'session-1',
+      menus: {
+        register: (contribution) => {
+          resolve = contribution.resolve
+          return () => {}
+        },
+        open,
+      },
+    }))
+
+    const actions = resolve?.({ url: SRC, name: 'cat', sessionId: 'session-1', markdown: '![cat](./cat.png)' })
+    expect(actions?.map((a) => a.id)).toEqual(['preview-image', 'quote-markdown'])
+    actions?.[0]?.run()
+    expect(preview).toHaveBeenCalledWith({ src: SRC, alt: 'cat', markdown: '![cat](./cat.png)' })
+
+    const overlay = document.createElement('div')
+    overlay.setAttribute('data-dsh-image-preview', '')
+    overlay.innerHTML = `<img src="${SRC}" alt="cat">`
+    document.body.appendChild(overlay)
+    const overlayImg = overlay.querySelector('img') as HTMLImageElement
+    contextMenu(overlayImg)
+    expect(open).toHaveBeenCalledWith(
+      {
+        kind: 'image',
+        value: {
+          url: SRC,
+          sessionId: 'session-1',
+          markdown: '![cat](/proj/images/cat.png)',
+          name: 'cat',
+          inPreview: true,
+        },
+      },
+      { x: 12, y: 20 },
+    )
+    const overlayActions = resolve?.({
+      url: SRC,
+      name: 'cat',
+      sessionId: 'session-1',
+      markdown: '![cat](/proj/images/cat.png)',
+      inPreview: true,
+    })
+    expect(overlayActions?.map((a) => a.id)).toEqual(['quote-markdown'])
+  })
 })

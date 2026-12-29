@@ -444,6 +444,7 @@ export const ru: Record<string, string> = {
   referenceFile: '@файл',
   referenceTabInChat: 'Упомянуть этот файл в поле ввода',
   addToConversation: 'Добавить в диалог',
+  previewImage: 'Предпросмотр изображения',
   quoteImageMarkdown: 'Цитировать Markdown в диалог',
   quoteChip: 'Цитата {where}',
   copyRelative: 'Копировать относительный путь',

@@ -446,6 +446,7 @@ export const ja: Record<string, string> = {
   referenceFile: '@ファイル',
   referenceTabInChat: '入力欄でこのファイルを @',
   addToConversation: '会話に追加',
+  previewImage: '画像をプレビュー',
   quoteImageMarkdown: 'Markdown を会話に引用',
   quoteChip: '引用 {where}',
   copyRelative: '相対パスをコピー',
