@@ -44,6 +44,7 @@ import {
 import { useImageMarkdownSource } from '../image-markdown-source.tsx'
 import { localeSignature, t } from '../locales/index.ts'
 import { toggleMarkdownBold } from '../markdown-bold.ts'
+import { formatMarkdownDocument, mapOffsetAfterFormat } from '../markdown-document-format.ts'
 import {
   applyMarkdownFormat,
   applyMarkdownLink,
@@ -1320,6 +1321,27 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
       return
     cancelAutoSave()
     const preservePreview = options?.preservePreview === true
+    // Manual save (Cmd/Ctrl+S or Save button) auto-formats Markdown before
+    // writing to disk. Autosave and preview task-checkbox toggles stay untouched.
+    if (origin === 'manual' && markdown && !readOnly && !preservePreview) {
+      const currentText = view.state.doc.toString()
+      const formattedText = formatMarkdownDocument(currentText)
+      if (formattedText !== currentText) {
+        const sel = view.state.selection.main
+        const nextAnchor = mapOffsetAfterFormat(currentText, formattedText, sel.anchor)
+        const nextHead = mapOffsetAfterFormat(currentText, formattedText, sel.head)
+        applyingExternalRef.current = true
+        try {
+          view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: formattedText },
+            selection: { anchor: nextAnchor, head: nextHead },
+          })
+        }
+        finally {
+          applyingExternalRef.current = false
+        }
+      }
+    }
     // The bytes this request writes: the same string becomes the baseline text
     // once the host accepts it (the draft may keep changing while in flight).
     const sentDoc = view.state.doc
