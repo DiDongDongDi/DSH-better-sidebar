@@ -269,11 +269,108 @@ function orderedMarkerText(state: EditorState, node: MdNode): string | null {
   return orderedListMarkerForDepth(start + index, depth, delimiter)
 }
 
-class ImageWidget extends WidgetType {
-  constructor(readonly src: string | undefined, readonly alt: string, readonly block: boolean) { super() }
-  override eq(other: WidgetType): boolean {
-    return other instanceof ImageWidget && other.src === this.src && other.alt === this.alt && other.block === this.block
+const IMAGE_RESIZE_MIN_WIDTH = 48
+const IMAGE_RESIZE_CORNERS = ['nw', 'ne', 'sw', 'se'] as const
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/gu, '&amp;')
+    .replace(/"/gu, '&quot;')
+    .replace(/</gu, '&lt;')
+    .replace(/>/gu, '&gt;')
+}
+
+function unescapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&quot;/gu, '"')
+    .replace(/&#39;/gu, '\'')
+    .replace(/&lt;/gu, '<')
+    .replace(/&gt;/gu, '>')
+    .replace(/&amp;/gu, '&')
+}
+
+export function parseHtmlImageTag(raw: string): { alt: string; dest: string; width?: number } | null {
+  const trimmed = raw.trim()
+  const tagMatch = /^<img\b([^>]*?)\/?>$/iu.exec(trimmed)
+  if (tagMatch === null) return null
+  const attrs = tagMatch[1] ?? ''
+  const attrRe = /([a-z][a-z0-9-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/giu
+  let dest = ''
+  let alt = ''
+  let width: number | undefined
+  let match: RegExpExecArray | null
+  while ((match = attrRe.exec(attrs)) !== null) {
+    const key = (match[1] ?? '').toLowerCase()
+    const val = unescapeHtmlAttr(match[2] ?? match[3] ?? match[4] ?? '').trim()
+    if (key === 'src') {
+      dest = val
+    } else if (key === 'alt') {
+      alt = val
+    } else if (key === 'width') {
+      const px = /^(\d+(?:\.\d+)?)(?:px)?$/iu.exec(val)
+      if (px !== null) {
+        const parsed = Math.round(Number(px[1]))
+        if (Number.isFinite(parsed) && parsed > 0) width = parsed
+      }
+    }
   }
+  if (dest === '') return null
+  return width !== undefined ? { alt, dest, width } : { alt, dest }
+}
+
+export function serializeResizedImage(
+  raw: string,
+  dest: string,
+  alt: string,
+  width: number,
+): string {
+  const clamped = Math.max(IMAGE_RESIZE_MIN_WIDTH, Math.round(width))
+  const trimmed = raw.trim()
+  if (/^<img\b[^>]*?\/?>$/iu.test(trimmed)) {
+    let next = trimmed.replace(/\s+height\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/giu, '')
+    if (/\swidth\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/iu.test(next)) {
+      next = next.replace(/(\swidth\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/iu, `$1"${clamped}"`)
+    } else {
+      next = next.replace(/\s*(\/?>)$/u, ` width="${clamped}" $1`)
+    }
+    return next
+  }
+  const srcAttr = `src="${escapeHtmlAttr(dest)}"`
+  const altAttr = alt !== '' ? ` alt="${escapeHtmlAttr(alt)}"` : ''
+  return `<img ${srcAttr}${altAttr} width="${clamped}" />`
+}
+
+class ImageWidget extends WidgetType {
+  constructor(
+    readonly src: string | undefined,
+    readonly alt: string,
+    readonly block: boolean,
+    readonly width?: number,
+    readonly from?: number,
+    readonly to?: number,
+    readonly rawDest?: string,
+  ) { super() }
+
+  override eq(other: WidgetType): boolean {
+    return other instanceof ImageWidget
+      && other.src === this.src
+      && other.alt === this.alt
+      && other.block === this.block
+      && other.width === this.width
+      && other.from === this.from
+      && other.to === this.to
+      && other.rawDest === this.rawDest
+  }
+
+  override ignoreEvent(event: Event): boolean {
+    const target = event.target
+    if (typeof Element !== 'undefined' && target instanceof Element) {
+      if (target.closest('.cm-live-image-handle') !== null) return true
+      if (target.closest('.cm-live-image-frame.is-resizing') !== null) return true
+    }
+    return false
+  }
+
   toDOM(view?: EditorView): HTMLElement {
     let content: HTMLElement
     if (this.src === undefined) {
@@ -282,16 +379,96 @@ class ImageWidget extends WidgetType {
       span.textContent = this.alt === '' ? t('liveImageMissing') : this.alt
       content = span
     } else {
+      const frame = document.createElement('span')
+      frame.className = this.block ? 'cm-live-image-frame' : 'cm-live-image-frame cm-live-image-frame-inline'
+
       const img = document.createElement('img')
       img.className = this.block ? 'cm-live-image' : 'cm-live-image cm-live-image-inline'
       img.alt = this.alt
       img.src = this.src
+      img.draggable = false
+      if (this.width !== undefined) {
+        img.style.width = `${this.width}px`
+        img.style.height = 'auto'
+      }
       if (view !== undefined) {
         const remeasure = (): void => { view.requestMeasure() }
         img.addEventListener('load', remeasure)
         img.addEventListener('error', remeasure)
       }
-      content = img
+      frame.append(img)
+
+      const canResize = view !== undefined
+        && view.state !== undefined
+        && !view.state.readOnly
+        && this.from !== undefined
+        && this.to !== undefined
+        && this.rawDest !== undefined
+
+      if (canResize) {
+        const badge = document.createElement('span')
+        badge.className = 'cm-live-image-size-badge'
+        frame.append(badge)
+
+        const from = this.from!
+        const to = this.to!
+        const rawDest = this.rawDest!
+        const alt = this.alt
+
+        for (const corner of IMAGE_RESIZE_CORNERS) {
+          const handle = document.createElement('span')
+          handle.className = `cm-live-image-handle cm-live-image-handle-${corner}`
+          handle.dataset.corner = corner
+          handle.addEventListener('mousedown', (event) => {
+            if (event.button !== 0) return
+            event.preventDefault()
+            event.stopPropagation()
+
+            const rect = img.getBoundingClientRect()
+            const startWidth = rect.width > 0 ? rect.width : (this.width ?? img.naturalWidth ?? 320)
+            const startX = event.clientX
+            const containerWidth = view.contentDOM.clientWidth > 0
+              ? Math.max(IMAGE_RESIZE_MIN_WIDTH, view.contentDOM.clientWidth - 16)
+              : 1600
+            const isLeft = corner === 'nw' || corner === 'sw'
+            let currentWidth = Math.round(startWidth)
+
+            frame.classList.add('is-resizing')
+            badge.textContent = `${currentWidth}px`
+
+            const onMove = (moveEvent: MouseEvent): void => {
+              const delta = isLeft ? (startX - moveEvent.clientX) : (moveEvent.clientX - startX)
+              currentWidth = Math.round(Math.min(containerWidth, Math.max(IMAGE_RESIZE_MIN_WIDTH, startWidth + delta)))
+              img.style.width = `${currentWidth}px`
+              img.style.height = 'auto'
+              badge.textContent = `${currentWidth}px`
+            }
+
+            const finish = (): void => {
+              window.removeEventListener('mousemove', onMove)
+              window.removeEventListener('mouseup', finish)
+              window.removeEventListener('blur', finish)
+              frame.classList.remove('is-resizing')
+
+              if (currentWidth === Math.round(startWidth)) return
+              if (from < 0 || to > view.state.doc.length || from >= to) return
+              const currentRaw = view.state.sliceDoc(from, to)
+              const updated = serializeResizedImage(currentRaw, rawDest, alt, currentWidth)
+              if (updated !== currentRaw) {
+                view.dispatch({ changes: { from, to, insert: updated } })
+                view.requestMeasure()
+              }
+            }
+
+            window.addEventListener('mousemove', onMove)
+            window.addEventListener('mouseup', finish)
+            window.addEventListener('blur', finish)
+          })
+          frame.append(handle)
+        }
+      }
+
+      content = frame
     }
     if (!this.block) return content
     const wrap = document.createElement('div')
@@ -998,7 +1175,10 @@ export function buildLiveDecorations(
             addReplace(
               block ? span.from : ref.from,
               block ? span.to : ref.to,
-              Decoration.replace({ widget: new ImageWidget(src, parts.alt, block), block }),
+              Decoration.replace({
+                widget: new ImageWidget(src, parts.alt, block, undefined, ref.from, ref.to, parts.dest),
+                block,
+              }),
             )
             covered.push({ from: block ? span.from : ref.from, to: block ? span.to : ref.to })
             return false
@@ -1014,7 +1194,22 @@ export function buildLiveDecorations(
             return false
           }
           if (name === 'HTMLBlock') {
-            const html = sanitizedHtml(state.sliceDoc(ref.from, ref.to))
+            const rawHtml = state.sliceDoc(ref.from, ref.to)
+            const htmlImg = parseHtmlImageTag(rawHtml)
+            if (htmlImg !== null) {
+              const src = host.resolveImage(htmlImg.dest)
+              addReplace(
+                span.from,
+                span.to,
+                Decoration.replace({
+                  widget: new ImageWidget(src, htmlImg.alt, true, htmlImg.width, ref.from, ref.to, htmlImg.dest),
+                  block: true,
+                }),
+              )
+              covered.push(span)
+              return false
+            }
+            const html = sanitizedHtml(rawHtml)
             if (html !== null) {
               addReplace(span.from, span.to, Decoration.replace({ widget: new HtmlWidget(html, host), block: true }))
               covered.push(span)
@@ -1037,6 +1232,28 @@ export function buildLiveDecorations(
           }))
           covered.push(span)
           return false
+        }
+        if (name === 'HTMLTag') {
+          if (hitsActive(state, ref.from, ref.to, active)) return false
+          const rawHtml = state.sliceDoc(ref.from, ref.to)
+          const htmlImg = parseHtmlImageTag(rawHtml)
+          if (htmlImg !== null) {
+            const span = lineSpan(state, ref.from, ref.to)
+            const block = span.from === state.doc.lineAt(ref.from).from
+              && span.to === state.doc.lineAt(ref.from).to
+              && state.sliceDoc(span.from, span.to).trim() === rawHtml.trim()
+            const src = host.resolveImage(htmlImg.dest)
+            addReplace(
+              block ? span.from : ref.from,
+              block ? span.to : ref.to,
+              Decoration.replace({
+                widget: new ImageWidget(src, htmlImg.alt, block, htmlImg.width, ref.from, ref.to, htmlImg.dest),
+                block,
+              }),
+            )
+            covered.push({ from: block ? span.from : ref.from, to: block ? span.to : ref.to })
+            return false
+          }
         }
         const heading = HEADING[name]
         if (heading !== undefined) {
@@ -1193,7 +1410,7 @@ export function buildLiveDecorations(
             block ? line.from : from,
             block ? line.to : to,
             Decoration.replace({
-              widget: new ImageWidget(host.resolveImage(dest), parsedImage[1] ?? '', block),
+              widget: new ImageWidget(host.resolveImage(dest), parsedImage[1] ?? '', block, undefined, from, to, dest),
               block,
             }),
           )
@@ -1396,14 +1613,69 @@ const liveTheme = EditorView.theme({
     margin: '0',
     padding: '0.35em 0',
   },
+  '.cm-live-image-frame': {
+    position: 'relative',
+    display: 'inline-block',
+    maxWidth: '100%',
+    lineHeight: '0',
+    verticalAlign: 'top',
+  },
+  '.cm-live-image-frame-inline': {
+    verticalAlign: 'middle',
+  },
+  '.cm-live-image-frame:hover, .cm-live-image-frame.is-resizing': {
+    outline: '1.5px solid var(--dsw-alias-brand-primary, #3b82f6)',
+    outlineOffset: '1px',
+    borderRadius: '2px',
+  },
   '.cm-live-image': {
     display: 'block',
     maxWidth: '100%',
     margin: '0',
+    userSelect: 'none',
   },
   '.cm-live-image-inline': {
     display: 'inline-block',
     verticalAlign: 'middle',
+  },
+  '.cm-live-image-handle': {
+    position: 'absolute',
+    width: '10px',
+    height: '10px',
+    borderRadius: '2px',
+    backgroundColor: 'var(--dsw-alias-bg-layer-0, #ffffff)',
+    border: '1.5px solid var(--dsw-alias-brand-primary, #3b82f6)',
+    boxSizing: 'border-box',
+    opacity: '0',
+    transition: 'opacity 0.12s ease',
+    zIndex: '2',
+  },
+  '.cm-live-image-frame:hover .cm-live-image-handle, .cm-live-image-frame.is-resizing .cm-live-image-handle': {
+    opacity: '1',
+  },
+  '.cm-live-image-handle-nw': { top: '-5px', left: '-5px', cursor: 'nwse-resize' },
+  '.cm-live-image-handle-ne': { top: '-5px', right: '-5px', cursor: 'nesw-resize' },
+  '.cm-live-image-handle-sw': { bottom: '-5px', left: '-5px', cursor: 'nesw-resize' },
+  '.cm-live-image-handle-se': { bottom: '-5px', right: '-5px', cursor: 'nwse-resize' },
+  '.cm-live-image-size-badge': {
+    position: 'absolute',
+    right: '6px',
+    bottom: '6px',
+    padding: '2px 6px',
+    borderRadius: '4px',
+    fontSize: '11px',
+    lineHeight: '1.3',
+    fontFamily: 'var(--dsw-font-mono, ui-monospace, SFMono-Regular, monospace)',
+    backgroundColor: 'var(--dsw-alias-bg-layer-2, rgba(0, 0, 0, 0.72))',
+    color: 'var(--dsw-alias-label-primary, #ffffff)',
+    border: '1px solid var(--dsw-alias-border-l2)',
+    pointerEvents: 'none',
+    opacity: '0',
+    transition: 'opacity 0.12s ease',
+    zIndex: '2',
+  },
+  '.cm-live-image-frame.is-resizing .cm-live-image-size-badge': {
+    opacity: '1',
   },
   '.cm-live-image-alt': { color: 'var(--dsw-alias-label-secondary)' },
   '.cm-live-hr-wrap': {

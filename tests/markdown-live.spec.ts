@@ -7,7 +7,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { EditorSelection, EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
-import { buildLiveDecorations, markdownLiveExtensions } from '../src/client/markdown-live.ts'
+import {
+  buildLiveDecorations,
+  markdownLiveExtensions,
+  parseHtmlImageTag,
+  serializeResizedImage,
+} from '../src/client/markdown-live.ts'
 
 const host = {
   resolveImage: (destination: string) => destination.startsWith('http') ? destination : `/media/${destination}`,
@@ -446,5 +451,95 @@ describe('markdown live preview', () => {
     expect(tableWidget?.ignoreEvent?.(clickEvt)).toBe(true)
     linkEl!.click()
     expect(openedFiles).toEqual(['./report.html'])
+  })
+
+  it('parses and serializes resized HTML image tags', () => {
+    expect(parseHtmlImageTag('<img src="./shot.png" alt="Demo" width="420" />')).toEqual({
+      dest: './shot.png',
+      alt: 'Demo',
+      width: 420,
+    })
+    expect(parseHtmlImageTag('<img src=\'./a.png\' width="300px">')).toEqual({
+      dest: './a.png',
+      alt: '',
+      width: 300,
+    })
+    expect(parseHtmlImageTag('<div>not an image</div>')).toBeNull()
+
+    expect(serializeResizedImage('![Demo](./shot.png)', './shot.png', 'Demo', 480))
+      .toBe('<img src="./shot.png" alt="Demo" width="480" />')
+    expect(serializeResizedImage('![](./shot.png)', './shot.png', '', 20))
+      .toBe('<img src="./shot.png" width="48" />')
+    expect(serializeResizedImage('<img src="./shot.png" alt="Demo" width="300" height="200" />', './shot.png', 'Demo', 520))
+      .toBe('<img src="./shot.png" alt="Demo" width="520" />')
+  })
+
+  it('resizes live images by dragging any of the four corner handles', () => {
+    const doc = 'intro\n\n![shot](./shot.png)\n'
+    const parent = document.createElement('div')
+    document.body.appendChild(parent)
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc,
+        selection: EditorSelection.cursor(0),
+        extensions: [
+          markdown({ base: markdownLanguage }),
+          markdownLiveExtensions(host),
+        ],
+      }),
+    })
+    try {
+      const handles = view.dom.querySelectorAll<HTMLElement>('.cm-live-image-handle')
+      expect(Array.from(handles).map(el => el.dataset.corner)).toEqual(['nw', 'ne', 'sw', 'se'])
+
+      const img = view.dom.querySelector<HTMLImageElement>('img.cm-live-image')!
+      expect(img).not.toBeNull()
+      vi.spyOn(img, 'getBoundingClientRect').mockReturnValue({
+        width: 400,
+        height: 240,
+        top: 0,
+        left: 0,
+        right: 400,
+        bottom: 240,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      })
+
+      // Drag bottom-right (se) corner right by 80px -> 480px.
+      const se = view.dom.querySelector<HTMLElement>('.cm-live-image-handle-se')!
+      se.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: 400 }))
+      window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 480 }))
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 480 }))
+
+      expect(view.state.doc.toString()).toBe('intro\n\n<img src="./shot.png" alt="shot" width="480" />\n')
+
+      // Re-rendered HTML <img> keeps width style and remains resizable from top-left (nw) corner.
+      const resizedImg = view.dom.querySelector<HTMLImageElement>('img.cm-live-image')!
+      expect(resizedImg.style.width).toBe('480px')
+      vi.spyOn(resizedImg, 'getBoundingClientRect').mockReturnValue({
+        width: 480,
+        height: 288,
+        top: 0,
+        left: 0,
+        right: 480,
+        bottom: 288,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      })
+
+      // Drag top-left (nw) corner right by 100px -> shrinks by 100px to 380px.
+      const nw = view.dom.querySelector<HTMLElement>('.cm-live-image-handle-nw')!
+      nw.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: 100 }))
+      window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 200 }))
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 200 }))
+
+      expect(view.state.doc.toString()).toBe('intro\n\n<img src="./shot.png" alt="shot" width="380" />\n')
+    } finally {
+      view.destroy()
+      parent.remove()
+    }
   })
 })
