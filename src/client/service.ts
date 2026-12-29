@@ -479,6 +479,8 @@ export interface FileViewerProps {
    * already updated in place (e.g. toggling a markdown task checkbox).
    */
   onSaved?: (saved: { content: string, mtimeMs?: number, skipReload?: boolean }) => void
+  /** Internal: bumped when sibling media/diagram files change on disk so embedded images reload. */
+  mediaVersion?: number
 }
 
 /**

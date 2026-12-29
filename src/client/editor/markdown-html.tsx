@@ -53,6 +53,8 @@ export interface MarkdownHtmlMedia {
   baseUrl: string
   /** The owner's local-path image vocabulary for markdown runs. */
   pathImages?: MarkdownPathImages | undefined
+  /** Optional cache-busting revision for local media URLs. */
+  version?: number | string | undefined
 }
 
 /** Tag-like text in a rendered text node — the inline pass gate. */
@@ -106,7 +108,7 @@ function postProcessSanitized(root: Element, media: MarkdownHtmlMedia): void {
     const src = element.getAttribute('src')
     if (src === null)
       continue
-    element.setAttribute('src', resolveLocalMediaDest(src, media.scope, media.path, media.baseUrl))
+    element.setAttribute('src', resolveLocalMediaDest(src, media.scope, media.path, media.baseUrl, media.version))
   }
 }
 

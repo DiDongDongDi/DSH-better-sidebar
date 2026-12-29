@@ -233,10 +233,17 @@ export function markdownImageTarget(destination: string, filePath: string): stri
  * @param baseUrl - The page base (`hostHttpBase()`); injected for pure tests.
  * @returns The absolute media URL.
  */
-export function markdownMediaUrl(target: string, scope: SessionScope, baseUrl: string): string {
+export function markdownMediaUrl(
+  target: string,
+  scope: SessionScope,
+  baseUrl: string,
+  version?: number | string,
+): string {
   const params = new URLSearchParams({ sessionId: scope.sessionId, path: target })
   if (scope.cwd !== undefined && scope.cwd !== '')
     params.set('cwd', scope.cwd)
+  if (version !== undefined && version !== '')
+    params.set('v', String(version))
   return hostRouteUrl(`sidebar/file?${params.toString()}`, baseUrl).href
 }
 
@@ -248,8 +255,10 @@ export function markdownMediaUrl(target: string, scope: SessionScope, baseUrl: s
  * @param baseUrl - The page base (`dsh-app://app/`); injected for pure tests.
  * @returns The absolute file URL.
  */
-export function desktopFileUrl(target: string, baseUrl: string): string {
+export function desktopFileUrl(target: string, baseUrl: string, version?: number | string): string {
   const params = new URLSearchParams({ path: target })
+  if (version !== undefined && version !== '')
+    params.set('v', String(version))
   return hostRouteUrl(`api/file?${params.toString()}`, baseUrl).href
 }
 
@@ -262,12 +271,14 @@ export function desktopFileUrl(target: string, baseUrl: string): string {
  * @param scope - The session scope (sessionId + cwd) for the plugin media route.
  * @param filePath - The path of the opened `.md` file (may be workspace-relative).
  * @param baseUrl - The page base; defaults to `hostHttpBase()`.
+ * @param version - Optional cache-busting revision appended as `v=<version>`.
  * @returns The owner's local-path image vocabulary.
  */
 export function createMarkdownPathImages(
   scope: SessionScope | undefined,
   filePath: string,
   baseUrl: string = hostHttpBase(),
+  version?: number | string,
 ): MarkdownPathImages {
   let desktop = false
   try {
@@ -288,8 +299,8 @@ export function createMarkdownPathImages(
       const filePathFromUrl = fileUrlToLocalPath(destination)
       if (filePathFromUrl !== undefined) {
         if (!desktop && scope !== undefined)
-          return markdownMediaUrl(filePathFromUrl, scope, baseUrl)
-        return desktopFileUrl(filePathFromUrl, baseUrl)
+          return markdownMediaUrl(filePathFromUrl, scope, baseUrl, version)
+        return desktopFileUrl(filePathFromUrl, baseUrl, version)
       }
       const decoded = decodeDestination(destination)
       if (decoded === undefined)
@@ -298,14 +309,14 @@ export function createMarkdownPathImages(
       if (target === undefined)
         return undefined
       if (!desktop && scope !== undefined)
-        return markdownMediaUrl(target, scope, baseUrl)
+        return markdownMediaUrl(target, scope, baseUrl, version)
       // The host file route requires an ABSOLUTE path (a relative one answers
       // 400 "absolute path required"); a relative tab path is the common case
       // for files opened from chat, so join the workspace root explicitly.
       const absolute = absoluteTarget(target, scope?.cwd)
       return absolute === undefined
         ? undefined
-        : desktopFileUrl(absolute, baseUrl)
+        : desktopFileUrl(absolute, baseUrl, version)
     },
   }
 }
@@ -321,6 +332,7 @@ export function createMarkdownPathImages(
  * @param scope - The session scope (sessionId + cwd) for the media route.
  * @param filePath - The path of the opened `.md` file (may be workspace-relative).
  * @param baseUrl - The page base (`hostHttpBase()`); injected for pure tests.
+ * @param version - Optional cache-busting revision appended as `v=<version>`.
  * @returns The rewritten source (untouched for remote/anchor/empty values).
  */
 export function resolveLocalMediaDest(
@@ -328,6 +340,7 @@ export function resolveLocalMediaDest(
   scope: SessionScope,
   filePath: string,
   baseUrl: string,
+  version?: number | string,
 ): string {
   const trimmed = dest.trim()
   if (trimmed === '' || trimmed.startsWith('#'))
@@ -337,7 +350,7 @@ export function resolveLocalMediaDest(
   // frame can load it; a raw file: URL cannot).
   const filePathFromUrl = fileUrlToLocalPath(trimmed)
   if (filePathFromUrl !== undefined)
-    return markdownMediaUrl(filePathFromUrl, scope, baseUrl)
+    return markdownMediaUrl(filePathFromUrl, scope, baseUrl, version)
   if (isRemoteUrl(trimmed))
     return dest
   const decoded = decodeDestination(trimmed)
@@ -346,7 +359,7 @@ export function resolveLocalMediaDest(
   const target = markdownImageTarget(decoded, filePath)
   if (target === undefined)
     return dest
-  return markdownMediaUrl(target, scope, baseUrl)
+  return markdownMediaUrl(target, scope, baseUrl, version)
 }
 
 /**

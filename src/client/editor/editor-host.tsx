@@ -1047,12 +1047,15 @@ export function EditorHost(props: {
     setReloadSeq(sequence => sequence + 1)
   }
 
+  const [mediaVersion, setMediaVersion] = useState(0)
   const onDiskChange = useRef<(names: readonly string[] | undefined) => void>(() => {})
   onDiskChange.current = (names) => {
     if (Date.now() < ignoreDiskUntilRef.current)
       return
     if (toolbarRef.current?.saveState === 'saving')
       return
+    if (names === undefined || names.length === 0 || names.some(name => /\.(?:svg|png|jpe?g|gif|webp|bmp|ico|drawio|excalidraw)$/iu.test(name)))
+      setMediaVersion(version => version + 1)
     if (!diskEventTargetsFile(names, pathRef.current))
       return
     adoptDisk()
@@ -1488,6 +1491,7 @@ export function EditorHost(props: {
             onToolbarControls,
             onReload: refreshFile,
             onSaved,
+            mediaVersion,
             ...{ resolveSelectionTarget },
           })}
         </div>

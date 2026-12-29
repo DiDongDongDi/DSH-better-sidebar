@@ -460,3 +460,16 @@ describe('rewriteProseLocalImageUrls', () => {
     expect(out).toContain(`![cat](${FILE_URL('/repo/cat.png')})`)
   })
 })
+
+describe('local image cache-busting version', () => {
+  it('appends v=<version> to createMarkdownPathImages and resolveLocalMediaDest when provided', () => {
+    const scope = { sessionId: 'abc', cwd: '/repo' }
+    const images = createMarkdownPathImages(scope, '/repo/docs/note.md', 'http://localhost:3080', 42)
+    expect(images.resolve('./diagram.drawio.svg')).toBe(
+      'http://localhost:3080/sidebar/file?sessionId=abc&path=%2Frepo%2Fdocs%2Fdiagram.drawio.svg&cwd=%2Frepo&v=42',
+    )
+    expect(resolveLocalMediaDest('./diagram.drawio.svg', scope, '/repo/docs/note.md', 'http://localhost:3080', 99)).toBe(
+      'http://localhost:3080/sidebar/file?sessionId=abc&path=%2Frepo%2Fdocs%2Fdiagram.drawio.svg&cwd=%2Frepo&v=99',
+    )
+  })
+})

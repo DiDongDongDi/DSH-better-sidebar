@@ -1602,14 +1602,27 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
    *  MarkdownDocument sanitizes per `media` identity, so a fresh object per
    *  render would re-sanitize every keystroke.
    */
+  const [imageRevision, setImageRevision] = useState(() => Date.now())
+  const wasVisibleForImagesRef = useRef(visible)
+  useEffect(() => {
+    const previous = wasVisibleForImagesRef.current
+    wasVisibleForImagesRef.current = visible
+    if (markdown && visible && !previous)
+      setImageRevision(rev => rev + 1)
+  }, [markdown, visible])
+  useEffect(() => {
+    if (markdown && props.mediaVersion !== undefined && props.mediaVersion > 0)
+      setImageRevision(rev => rev + 1)
+  }, [markdown, props.mediaVersion])
   const htmlMedia = useMemo<MarkdownHtmlMedia>(
     () => ({
       scope,
       path,
       baseUrl: hostHttpBase(),
-      pathImages: createMarkdownPathImages(scope, path, hostHttpBase()),
+      pathImages: createMarkdownPathImages(scope, path, hostHttpBase(), imageRevision),
+      version: imageRevision,
     }),
-    [scope.sessionId, scope.cwd, path],
+    [scope.sessionId, scope.cwd, path, imageRevision],
   )
   liveHostRef.current.resolveImage = (destination: string): string | undefined => {
     if (/^https?:\/\//iu.test(destination) || /^data:image\//iu.test(destination))
@@ -1626,7 +1639,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
     if (view === null || comp === null)
       return
     view.dispatch({ effects: comp.reconfigure(markdown && mode === 'live', liveHostRef.current) })
-  }, [mode, markdown, path, viewEpoch, markdownImageDir, scope.cwd])
+  }, [mode, markdown, path, viewEpoch, markdownImageDir, scope.cwd, imageRevision])
 
   refreshLiveTocRef.current = () => {
     const view = viewRef.current
