@@ -57,6 +57,16 @@ import {
 } from '../markdown-format.ts'
 import { extractMarkdownOutline, isNumberHeadingsShortcut, markdownSurfaceOwnsHeadingShortcut, numberMarkdownHeadings } from '../markdown-headings.ts'
 import { continueMarkdownListOnEnter, indentMarkdownList, insertSpacesOnTab, outdentMarkdownList } from '../markdown-list.ts'
+import {
+  applyMarkdownTableAction,
+  getTableMenuCapabilities,
+  handleMarkdownTableEnter,
+  insertMarkdownTable,
+  insertMarkdownTableLineBreak,
+  type MarkdownTableAction,
+  navigateMarkdownTableNext,
+  navigateMarkdownTablePrev,
+} from '../markdown-table.ts'
 import { MarkdownLiveCompartment } from '../markdown-live.ts'
 import { rewriteObsidianImageEmbeds } from '../markdown-obsidian.ts'
 import { createMarkdownImagePasteExtension } from '../markdown-paste-image.ts'
@@ -85,6 +95,7 @@ import { HtmlPreviewFrame } from './html-preview-frame.tsx'
 import { languageForPath } from './lang.ts'
 import { LargeFileView } from './large-file-view.tsx'
 import { MarkdownFontStepper } from './markdown-font-stepper.tsx'
+import { MarkdownTableMenu, type MarkdownTableMenuState } from './markdown-table-menu.tsx'
 import { useMarkdownFontSize } from './markdown-font.ts'
 import { markdownPreviewSource } from './markdown-frontmatter.ts'
 import { analyzeMarkdownHtml } from './markdown-html-parser.ts'
@@ -290,6 +301,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
   const liveCompRef = useRef<MarkdownLiveCompartment | null>(null)
   const liveHostRef = useRef<MarkdownLiveHost>({ resolveImage: () => undefined })
   const [liveTocItems, setLiveTocItems] = useState<MarkdownOutlineEntry[]>([])
+  const [tableMenu, setTableMenu] = useState<MarkdownTableMenuState | null>(null)
   const liveTocSigRef = useRef('')
   const liveTocTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const refreshLiveTocRef = useRef<() => void>(() => {})
@@ -776,8 +788,8 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
                   key: 'Tab',
                   preventDefault: true,
                   stopPropagation: true,
-                  run: (view: CodeMirrorView) => indentMarkdownList(view) || insertSpacesOnTab(view),
-                  shift: outdentMarkdownList,
+                  run: (view: CodeMirrorView) => navigateMarkdownTableNext(view) || indentMarkdownList(view) || insertSpacesOnTab(view),
+                  shift: (view: CodeMirrorView) => navigateMarkdownTablePrev(view) || outdentMarkdownList(view),
                 },
               ]
             : []),
@@ -789,7 +801,11 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
               Prec.highest(keymap.of([
                 {
                   key: 'Enter',
-                  run: view => exitEmptyMarkdownBlockquote(view) || continueMarkdownListOnEnter(view),
+                  run: view => handleMarkdownTableEnter(view) || exitEmptyMarkdownBlockquote(view) || continueMarkdownListOnEnter(view),
+                },
+                {
+                  key: 'Shift-Enter',
+                  run: insertMarkdownTableLineBreak,
                 },
               ])),
               createMarkdownSelectionWrapExtension(),
@@ -825,6 +841,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
                     const text = view.state.sliceDoc(sel.from, sel.to)
                     if (text.trim() !== '') {
                       event.preventDefault()
+                      setTableMenu(null)
                       const doc = view.state.doc
                       const lines = {
                         start: doc.lineAt(sel.from).number,
@@ -853,6 +870,63 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
                       )
                       return true
                     }
+                  }
+                  if (markdown && !view.state.readOnly && !event.shiftKey) {
+                    const targetEl = event.target instanceof Element ? event.target : null
+                    const liveWrap = targetEl?.closest('.cm-live-table-wrap') as HTMLElement | null
+                    if (liveWrap !== null) {
+                      const tableFrom = Number(liveWrap.dataset.tableFrom)
+                      if (Number.isFinite(tableFrom)) {
+                        const rowEl = targetEl?.closest('tr[data-table-row]') as HTMLElement | null
+                        const cellEl = targetEl?.closest('th[data-table-col], td[data-table-col]') as HTMLElement | null
+                        const rowIndex = rowEl !== null ? Number(rowEl.dataset.tableRow) : 0
+                        const colIndex = cellEl !== null ? Number(cellEl.dataset.tableCol) : 0
+                        const cap = getTableMenuCapabilities(view.state, {
+                          pos: tableFrom,
+                          rowIndex: Number.isFinite(rowIndex) ? rowIndex : 0,
+                          colIndex: Number.isFinite(colIndex) ? colIndex : 0,
+                        })
+                        if (cap !== null) {
+                          event.preventDefault()
+                          selectionPopup.hide()
+                          setTableMenu({
+                            kind: 'table',
+                            x: event.clientX,
+                            y: event.clientY,
+                            pos: tableFrom,
+                            rowIndex: cap.rowIndex,
+                            colIndex: cap.colIndex,
+                            capabilities: cap,
+                          })
+                          return true
+                        }
+                      }
+                    }
+
+                    const clickPos = view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view.state.selection.main.head
+                    const cap = getTableMenuCapabilities(view.state, { pos: clickPos })
+                    event.preventDefault()
+                    selectionPopup.hide()
+                    if (cap !== null) {
+                      setTableMenu({
+                        kind: 'table',
+                        x: event.clientX,
+                        y: event.clientY,
+                        pos: clickPos,
+                        rowIndex: cap.rowIndex,
+                        colIndex: cap.colIndex,
+                        capabilities: cap,
+                      })
+                    }
+                    else {
+                      setTableMenu({
+                        kind: 'insert',
+                        x: event.clientX,
+                        y: event.clientY,
+                        pos: clickPos,
+                      })
+                    }
+                    return true
                   }
                   return false
                 },
@@ -2124,6 +2198,28 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
                 containerRef={selectionPopup.popupRef}
               />
             ),
+        document.body,
+      )}
+      {markdown && !readOnly && editable && !showingPreview && tableMenu !== null && createPortal(
+        <MarkdownTableMenu
+          menu={tableMenu}
+          onInsertTable={(cols, totalRows, pos) => {
+            const view = viewRef.current
+            if (view === null) return
+            insertMarkdownTable(view, cols, totalRows, pos)
+          }}
+          onTableAction={(action: MarkdownTableAction) => {
+            const view = viewRef.current
+            if (view === null) return
+            applyMarkdownTableAction(view, action, {
+              pos: tableMenu.pos,
+              ...(tableMenu.rowIndex !== undefined ? { rowIndex: tableMenu.rowIndex } : {}),
+              ...(tableMenu.colIndex !== undefined ? { colIndex: tableMenu.colIndex } : {}),
+            })
+            view.focus()
+          }}
+          onClose={() => { setTableMenu(null) }}
+        />,
         document.body,
       )}
     </div>

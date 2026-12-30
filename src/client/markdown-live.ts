@@ -28,6 +28,7 @@ import { extractMarkdownOutline } from './markdown-headings.ts'
 import { githubHeadingSlug } from './editor/markdown-navigation.ts'
 import { loadChunk } from './shell/chunk-loader.ts'
 import { orderedListMarkerForDepth } from './markdown-list.ts'
+import { applyMarkdownTableAction } from './markdown-table.ts'
 import { sanitizeSvg } from './editor/mermaid-sanitize.ts'
 import { isDarkScheme } from './shell/theme.ts'
 import { t } from './locales/index.ts'
@@ -735,34 +736,99 @@ class TableWidget extends WidgetType {
     readonly rows: readonly TableRowData[],
     readonly alignments: readonly TableAlign[],
     readonly host: MarkdownLiveHost,
+    readonly from: number,
+    readonly to: number,
   ) { super() }
   override eq(other: WidgetType): boolean {
     return other instanceof TableWidget
+      && other.from === this.from
+      && other.to === this.to
       && JSON.stringify(other.alignments) === JSON.stringify(this.alignments)
       && JSON.stringify(other.rows) === JSON.stringify(this.rows)
   }
   override ignoreEvent(event: Event): boolean {
     if (event instanceof MouseEvent && (event.altKey || event.shiftKey)) return false
     const target = event.target
-    return typeof Element !== 'undefined' && target instanceof Element && target.closest('a.cm-live-link') !== null
+    if (typeof Element === 'undefined' || !(target instanceof Element)) return false
+    if (target.closest('a.cm-live-link') !== null) return true
+    if (target.closest('.cm-live-table-add-row, .cm-live-table-add-col') !== null) return true
+    return false
   }
   toDOM(view?: EditorView): HTMLElement {
     const wrap = document.createElement('div')
     wrap.className = 'cm-live-table-wrap'
+    wrap.dataset.tableFrom = String(this.from)
+    wrap.dataset.tableTo = String(this.to)
+
+    const shell = document.createElement('div')
+    shell.className = 'cm-live-table-shell'
+
     const table = document.createElement('table')
     table.className = 'cm-live-table'
-    for (const row of this.rows) {
+    let colCount = this.alignments.length
+    this.rows.forEach((row, rowIndex) => {
+      if (row.cells.length > colCount) colCount = row.cells.length
       const tr = document.createElement('tr')
+      tr.dataset.tableRow = String(rowIndex)
       row.cells.forEach((cell, colIndex) => {
         const el = document.createElement(row.header ? 'th' : 'td')
+        el.dataset.tableCol = String(colIndex)
         const align = this.alignments[colIndex]
         if (align !== null && align !== undefined) el.style.textAlign = align
         renderInlineTokens(el, cell, this.host, view)
         tr.append(el)
       })
       table.append(tr)
+    })
+    shell.append(table)
+
+    if (view?.state !== undefined && !view.state.readOnly) {
+      const addColBtn = document.createElement('button')
+      addColBtn.type = 'button'
+      addColBtn.className = 'cm-live-table-add-col'
+      addColBtn.textContent = '+'
+      const addColLabel = t('mdTableAddCol')
+      addColBtn.title = addColLabel
+      addColBtn.setAttribute('aria-label', addColLabel)
+      addColBtn.addEventListener('mousedown', (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+      })
+      addColBtn.addEventListener('click', (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        applyMarkdownTableAction(view, 'insertColRight', {
+          pos: this.from,
+          rowIndex: 0,
+          colIndex: Math.max(0, colCount - 1),
+        })
+      })
+      shell.append(addColBtn)
+
+      const addRowBtn = document.createElement('button')
+      addRowBtn.type = 'button'
+      addRowBtn.className = 'cm-live-table-add-row'
+      addRowBtn.textContent = '+'
+      const addRowLabel = t('mdTableAddRow')
+      addRowBtn.title = addRowLabel
+      addRowBtn.setAttribute('aria-label', addRowLabel)
+      addRowBtn.addEventListener('mousedown', (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+      })
+      addRowBtn.addEventListener('click', (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        applyMarkdownTableAction(view, 'insertRowBelow', {
+          pos: this.from,
+          rowIndex: Math.max(0, this.rows.length - 1),
+          colIndex: 0,
+        })
+      })
+      shell.append(addRowBtn)
     }
-    wrap.append(table)
+
+    wrap.append(shell)
     return wrap
   }
 }
@@ -1220,7 +1286,7 @@ export function buildLiveDecorations(
           if (name === 'Table') {
             const { rows, alignments } = tableData(state, node, host)
             if (rows.length > 0) {
-              addReplace(span.from, span.to, Decoration.replace({ widget: new TableWidget(rows, alignments, host), block: true }))
+              addReplace(span.from, span.to, Decoration.replace({ widget: new TableWidget(rows, alignments, host, span.from, span.to), block: true }))
               covered.push(span)
             }
             return false
@@ -1691,7 +1757,17 @@ const liveTheme = EditorView.theme({
     margin: '0',
     padding: '0.4em 0',
   },
+  '.cm-live-table-shell': {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 20px',
+    gridTemplateRows: 'auto 20px',
+    gap: '3px',
+    alignItems: 'stretch',
+  },
   '.cm-live-table': {
+    gridColumn: '1',
+    gridRow: '1',
     borderCollapse: 'collapse',
     margin: '0',
     width: '100%',
@@ -1704,6 +1780,40 @@ const liveTheme = EditorView.theme({
   '.cm-live-table th': {
     backgroundColor: 'var(--dsw-alias-bg-layer-1)',
     fontWeight: '600',
+  },
+  '.cm-live-table-add-col, .cm-live-table-add-row': {
+    border: '1px dashed var(--dsw-alias-border-l2)',
+    borderRadius: '4px',
+    backgroundColor: 'transparent',
+    color: 'var(--dsw-alias-label-tertiary)',
+    fontSize: '13px',
+    lineHeight: '1',
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '0',
+    opacity: '0',
+    transition: 'opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease',
+  },
+  '.cm-live-table-add-col': {
+    gridColumn: '2',
+    gridRow: '1',
+    width: '20px',
+  },
+  '.cm-live-table-add-row': {
+    gridColumn: '1',
+    gridRow: '2',
+    height: '20px',
+  },
+  '.cm-live-table-wrap:hover .cm-live-table-add-col, .cm-live-table-wrap:hover .cm-live-table-add-row, .cm-live-table-add-col:focus-visible, .cm-live-table-add-row:focus-visible': {
+    opacity: '1',
+  },
+  '.cm-live-table-add-col:hover, .cm-live-table-add-row:hover': {
+    backgroundColor: 'var(--dsw-alias-interactive-bg-hover)',
+    color: 'var(--dsw-alias-label-primary)',
+    borderColor: 'var(--dsw-alias-border-l2)',
+    borderStyle: 'solid',
   },
   '.cm-live-html': {
     margin: '0',
