@@ -466,10 +466,23 @@ describe('markdown live preview', () => {
     })
     expect(parseHtmlImageTag('<div>not an image</div>')).toBeNull()
 
+    expect(serializeResizedImage('![[diagram-mxo1tmfk.drawio.svg]]', '/Users/me/MyNotes/images/diagram-mxo1tmfk.drawio.svg', 'diagram-mxo1tmfk.drawio.svg', 921))
+      .toBe('![[diagram-mxo1tmfk.drawio.svg|921]]')
+    expect(serializeResizedImage('![[diagram-mxo1tmfk.drawio.svg|400]]', '/Users/me/MyNotes/images/diagram-mxo1tmfk.drawio.svg', 'diagram-mxo1tmfk.drawio.svg', 921))
+      .toBe('![[diagram-mxo1tmfk.drawio.svg|921]]')
+    expect(serializeResizedImage('![[diagram-mxo1tmfk.drawio.svg|400x200]]', '/Users/me/MyNotes/images/diagram-mxo1tmfk.drawio.svg', 'diagram-mxo1tmfk.drawio.svg', 600))
+      .toBe('![[diagram-mxo1tmfk.drawio.svg|600]]')
+    expect(serializeResizedImage('![[diagram.svg|架构图]]', '/abs/diagram.svg', '架构图', 520))
+      .toBe('![[diagram.svg|架构图|520]]')
+    expect(serializeResizedImage('![[diagram.svg|架构图|300]]', '/abs/diagram.svg', '架构图', 520))
+      .toBe('![[diagram.svg|架构图|520]]')
+
     expect(serializeResizedImage('![Demo](./shot.png)', './shot.png', 'Demo', 480))
-      .toBe('<img src="./shot.png" alt="Demo" width="480" />')
+      .toBe('![Demo|480](./shot.png)')
+    expect(serializeResizedImage('![Demo|300](./shot.png)', './shot.png', 'Demo', 480))
+      .toBe('![Demo|480](./shot.png)')
     expect(serializeResizedImage('![](./shot.png)', './shot.png', '', 20))
-      .toBe('<img src="./shot.png" width="48" />')
+      .toBe('![48](./shot.png)')
     expect(serializeResizedImage('<img src="./shot.png" alt="Demo" width="300" height="200" />', './shot.png', 'Demo', 520))
       .toBe('<img src="./shot.png" alt="Demo" width="520" />')
   })
@@ -513,9 +526,9 @@ describe('markdown live preview', () => {
       window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 480 }))
       window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 480 }))
 
-      expect(view.state.doc.toString()).toBe('intro\n\n<img src="./shot.png" alt="shot" width="480" />\n')
+      expect(view.state.doc.toString()).toBe('intro\n\n![shot|480](./shot.png)\n')
 
-      // Re-rendered HTML <img> keeps width style and remains resizable from top-left (nw) corner.
+      // Re-rendered markdown image keeps width style and remains resizable from top-left (nw) corner.
       const resizedImg = view.dom.querySelector<HTMLImageElement>('img.cm-live-image')!
       expect(resizedImg.style.width).toBe('480px')
       vi.spyOn(resizedImg, 'getBoundingClientRect').mockReturnValue({
@@ -536,7 +549,59 @@ describe('markdown live preview', () => {
       window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 200 }))
       window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 200 }))
 
-      expect(view.state.doc.toString()).toBe('intro\n\n<img src="./shot.png" alt="shot" width="380" />\n')
+      expect(view.state.doc.toString()).toBe('intro\n\n![shot|380](./shot.png)\n')
+    } finally {
+      view.destroy()
+      parent.remove()
+    }
+  })
+
+  it('resizes Obsidian wiki-embed images using ![[name|width]] syntax', () => {
+    const doc = 'intro\n\n![[diagram-mxo1tmfk.drawio.svg]]\n'
+    const parent = document.createElement('div')
+    document.body.appendChild(parent)
+    const wikiHost = {
+      ...host,
+      rewriteWiki: (source: string) => {
+        const match = /^!\[\[([^|\]]+)(?:\|[^\]]+)?\]\]$/u.exec(source)
+        return match ? `![${match[1]}](</Users/me/MyNotes/images/${match[1]}>)` : source
+      },
+    }
+    const view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc,
+        selection: EditorSelection.cursor(0),
+        extensions: [
+          markdown({ base: markdownLanguage }),
+          markdownLiveExtensions(wikiHost),
+        ],
+      }),
+    })
+    try {
+      const img = view.dom.querySelector<HTMLImageElement>('img.cm-live-image')!
+      expect(img).not.toBeNull()
+      vi.spyOn(img, 'getBoundingClientRect').mockReturnValue({
+        width: 800,
+        height: 400,
+        top: 0,
+        left: 0,
+        right: 800,
+        bottom: 400,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      })
+
+      const se = view.dom.querySelector<HTMLElement>('.cm-live-image-handle-se')!
+      se.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: 800 }))
+      window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 921 }))
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 921 }))
+
+      expect(view.state.doc.toString()).toBe('intro\n\n![[diagram-mxo1tmfk.drawio.svg|921]]\n')
+
+      const resizedImg = view.dom.querySelector<HTMLImageElement>('img.cm-live-image')!
+      expect(resizedImg.style.width).toBe('921px')
     } finally {
       view.destroy()
       parent.remove()

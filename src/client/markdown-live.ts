@@ -319,6 +319,38 @@ export function parseHtmlImageTag(raw: string): { alt: string; dest: string; wid
   return width !== undefined ? { alt, dest, width } : { alt, dest }
 }
 
+const OBSIDIAN_SIZE_RE = /^(\d+)(?:x\d+)?$/iu
+
+function parseObsidianSizeWidth(value: string): number | undefined {
+  const match = OBSIDIAN_SIZE_RE.exec(value.trim())
+  if (match === null) return undefined
+  const parsed = Number(match[1])
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
+}
+
+export function parseWikiImageWidth(raw: string): number | undefined {
+  const match = /^!\[\[([^\][\n]+)\]\]$/u.exec(raw.trim())
+  if (match === null) return undefined
+  const parts = (match[1] ?? '').split('|')
+  if (parts.length < 2) return undefined
+  return parseObsidianSizeWidth(parts[parts.length - 1] ?? '')
+}
+
+function parseMarkdownImageAltAndWidth(rawAlt: string): { alt: string; width?: number } {
+  const pipe = rawAlt.lastIndexOf('|')
+  if (pipe !== -1) {
+    const width = parseObsidianSizeWidth(rawAlt.slice(pipe + 1))
+    if (width !== undefined) {
+      return { alt: rawAlt.slice(0, pipe).trim(), width }
+    }
+  }
+  const directWidth = parseObsidianSizeWidth(rawAlt)
+  if (directWidth !== undefined) {
+    return { alt: '', width: directWidth }
+  }
+  return { alt: rawAlt }
+}
+
 export function serializeResizedImage(
   raw: string,
   dest: string,
@@ -327,6 +359,34 @@ export function serializeResizedImage(
 ): string {
   const clamped = Math.max(IMAGE_RESIZE_MIN_WIDTH, Math.round(width))
   const trimmed = raw.trim()
+
+  const wikiMatch = /^!\[\[([^\][\n]+)\]\]$/u.exec(trimmed)
+  if (wikiMatch !== null) {
+    const parts = (wikiMatch[1] ?? '').split('|')
+    if (parts.length >= 2 && parseObsidianSizeWidth(parts[parts.length - 1] ?? '') !== undefined) {
+      parts[parts.length - 1] = String(clamped)
+    } else {
+      parts.push(String(clamped))
+    }
+    return `![[${parts.join('|')}]]`
+  }
+
+  const mdMatch = /^!\[([^\]\n]*)\](\([\s\S]*\))$/u.exec(trimmed)
+  if (mdMatch !== null) {
+    const rawAlt = mdMatch[1] ?? ''
+    const suffix = mdMatch[2] ?? ''
+    const pipe = rawAlt.lastIndexOf('|')
+    let nextAlt: string
+    if (pipe !== -1 && parseObsidianSizeWidth(rawAlt.slice(pipe + 1)) !== undefined) {
+      nextAlt = `${rawAlt.slice(0, pipe)}|${clamped}`
+    } else if (rawAlt.trim() === '' || parseObsidianSizeWidth(rawAlt) !== undefined) {
+      nextAlt = String(clamped)
+    } else {
+      nextAlt = `${rawAlt}|${clamped}`
+    }
+    return `![${nextAlt}]${suffix}`
+  }
+
   if (/^<img\b[^>]*?\/?>$/iu.test(trimmed)) {
     let next = trimmed.replace(/\s+height\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/giu, '')
     if (/\swidth\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/iu.test(next)) {
@@ -1238,11 +1298,16 @@ export function buildLiveDecorations(
               && span.to === state.doc.lineAt(ref.from).to
               && state.sliceDoc(span.from, span.to).trim() === state.sliceDoc(ref.from, ref.to).trim()
             const src = host.resolveImage(parts.dest)
+            const rawImage = state.sliceDoc(ref.from, ref.to)
+            const wikiWidth = parseWikiImageWidth(rawImage)
+            const parsedAlt = wikiWidth !== undefined
+              ? { alt: parts.alt, width: wikiWidth }
+              : parseMarkdownImageAltAndWidth(parts.alt)
             addReplace(
               block ? span.from : ref.from,
               block ? span.to : ref.to,
               Decoration.replace({
-                widget: new ImageWidget(src, parts.alt, block, undefined, ref.from, ref.to, parts.dest),
+                widget: new ImageWidget(src, parsedAlt.alt, block, parsedAlt.width, ref.from, ref.to, parts.dest),
                 block,
               }),
             )
@@ -1470,13 +1535,14 @@ export function buildLiveDecorations(
           ?? /^!\[([^\]\n]*)\]\(([^)\n]+)\)/u.exec(rewritten)
         if (parsedImage !== null) {
           const dest = parsedImage[2]?.trim() ?? ''
+          const width = parseWikiImageWidth(match[0])
           const line = state.doc.lineAt(from)
           const block = state.sliceDoc(line.from, line.to).trim() === match[0]
           addReplace(
             block ? line.from : from,
             block ? line.to : to,
             Decoration.replace({
-              widget: new ImageWidget(host.resolveImage(dest), parsedImage[1] ?? '', block, undefined, from, to, dest),
+              widget: new ImageWidget(host.resolveImage(dest), parsedImage[1] ?? '', block, width, from, to, dest),
               block,
             }),
           )
