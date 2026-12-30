@@ -836,8 +836,11 @@ export interface SidebarWorkspacesService {
         readonly path: string
         readonly sessionIds: readonly string[]
       }[]
+      readonly pinnedSessionIds?: readonly string[]
     }
   }
+  /** Pin a session in the workspace list (mirror of `IWorkspaces.pinSession`). */
+  readonly pinSession?: (sessionId: string) => Promise<void>
 }
 
 /**

@@ -5,6 +5,7 @@ import {
   copyNativeSidebarLayout,
   installForkInheritance,
   NATIVE_SIDEBAR_STORAGE_PREFIX,
+  rewriteSessionContentId,
 } from '../../src/client/shell/fork-inherit.ts'
 import {
   createSidebarStore,
@@ -294,5 +295,100 @@ onCreated: (id) => { atCallback(id) },
     // property exposes it again.
     expect(Object.hasOwn(sessions, 'fork')).toBe(false)
     expect(sessions.fork).toBe(proto.fork)
+  })
+
+  it('rewrites parent-scoped dsh-resource file contentIds to the child session', () => {
+    expect(rewriteSessionContentId('dsh-resource://file/session/parent-1/notes/a.md#L10', PARENT, CHILD))
+      .toBe('dsh-resource://file/session/child-1/notes/a.md#L10')
+    expect(rewriteSessionContentId('dsh-resource://file/session/other-session/notes/a.md', PARENT, CHILD))
+      .toBe('dsh-resource://file/session/other-session/notes/a.md')
+    expect(rewriteSessionContentId('sidebar://files', PARENT, CHILD))
+      .toBe('sidebar://files')
+
+    localStorage.setItem(
+      `${NATIVE_SIDEBAR_STORAGE_PREFIX}.${PARENT}`,
+      JSON.stringify({
+        bySession: {
+          [PARENT]: {
+            ...parentSurface,
+            layout: {
+              ...parentSurface.layout,
+              tabs: {
+                tab1: parentSurface.layout.tabs.tab1,
+                tab2: {
+                  id: 'tab2',
+                  kind: 'editor',
+                  contentId: `dsh-resource://file/session/${PARENT}/NEW_NOTES/doc.md`,
+                  title: 'doc.md',
+                },
+              },
+            },
+          },
+        },
+      }),
+    )
+    expect(copyNativeSidebarLayout(PARENT, CHILD, localStorage)).toBe(true)
+    const copied = JSON.parse(localStorage.getItem(`${NATIVE_SIDEBAR_STORAGE_PREFIX}.${CHILD}`)!) as {
+      bySession: Record<string, { layout: { tabs: Record<string, { contentId: string }> } }>
+    }
+    expect(copied.bySession[CHILD]!.layout.tabs.tab1!.contentId).toBe('sidebar://files')
+    expect(copied.bySession[CHILD]!.layout.tabs.tab2!.contentId)
+      .toBe(`dsh-resource://file/session/${CHILD}/NEW_NOTES/doc.md`)
+  })
+
+  it('pins the forked child when the parent session is pinned', async () => {
+    const store = createSidebarStore()
+    const pinSession = vi.fn(async () => {})
+    const { sessions } = fakeSessions(async () => CHILD)
+    const ctx = {
+      sessions,
+      workspaces: {
+        list: {
+          getSnapshot: () => ({
+            phase: 'ready' as const,
+            state: 'idle' as const,
+            items: [],
+            pinnedSessionIds: [PARENT],
+          }),
+        },
+        pinSession,
+      },
+    } as unknown as Context
+    const dispose = installForkInheritance(ctx, store)
+    try {
+      await sessions.fork({ sessionId: PARENT })
+      expect(pinSession).toHaveBeenCalledExactlyOnceWith(CHILD)
+    }
+    finally {
+      dispose()
+    }
+  })
+
+  it('does not pin the forked child when the parent session is not pinned', async () => {
+    const store = createSidebarStore()
+    const pinSession = vi.fn(async () => {})
+    const { sessions } = fakeSessions(async () => CHILD)
+    const ctx = {
+      sessions,
+      workspaces: {
+        list: {
+          getSnapshot: () => ({
+            phase: 'ready' as const,
+            state: 'idle' as const,
+            items: [],
+            pinnedSessionIds: ['someone-else'],
+          }),
+        },
+        pinSession,
+      },
+    } as unknown as Context
+    const dispose = installForkInheritance(ctx, store)
+    try {
+      await sessions.fork({ sessionId: PARENT })
+      expect(pinSession).not.toHaveBeenCalled()
+    }
+    finally {
+      dispose()
+    }
   })
 })

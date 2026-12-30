@@ -1,5 +1,6 @@
-import type { Context, SidebarForkOptions } from '../../shared/context-types.ts'
+import type { Context, SidebarForkOptions, SidebarWorkspacesService } from '../../shared/context-types.ts'
 import type { SidebarStore } from './state.ts'
+import { FILE_ADDRESS_PREFIX } from './resource-address.ts'
 
 /**
  * Fork sidebar inheritance: a session forked through `ctx.sessions.fork`
@@ -69,11 +70,68 @@ function defaultStorage(): ForkStorageLike | undefined {
   }
 }
 
+/** Component-encode a session id segment (same rule as `resource-address.ts`). */
+function encodeSessionSegment(sessionId: string): string {
+  return encodeURIComponent(sessionId).replace(/%3A/gi, ':')
+}
+
+/**
+ * Rewrite a session-scoped file resource address (`dsh-resource://file/session/<parentId>/…`)
+ * so the inherited tab belongs to `childId` instead of `parentId`. Without
+ * this remap, the native editor resolves `scope.sessionId` from the address
+ * and quotes/references from the child's sidebar land in the PARENT's composer.
+ * Non-file addresses, absolute addresses, and addresses pointing at another
+ * session are returned untouched.
+ */
+export function rewriteSessionContentId(
+  contentId: string,
+  parentId: string,
+  childId: string,
+): string {
+  const prefix = `${FILE_ADDRESS_PREFIX}session/`
+  if (!contentId.startsWith(prefix))
+    return contentId
+  const rest = contentId.slice(prefix.length)
+  const slash = rest.indexOf('/')
+  if (slash <= 0)
+    return contentId
+  const encodedId = rest.slice(0, slash)
+  try {
+    if (decodeURIComponent(encodedId) !== parentId)
+      return contentId
+  }
+  catch {
+    return contentId
+  }
+  return `${prefix}${encodeSessionSegment(childId)}${rest.slice(slash)}`
+}
+
+/** Clone a persisted native surface and rebind its parent-scoped file tabs to `childId`. */
+function remapSurfaceTabs(surface: unknown, parentId: string, childId: string): unknown {
+  const cloned = structuredClone(surface)
+  if (cloned === null || typeof cloned !== 'object')
+    return cloned
+  const layout = (cloned as { layout?: unknown }).layout
+  if (layout === null || typeof layout !== 'object')
+    return cloned
+  const tabs = (layout as { tabs?: unknown }).tabs
+  if (tabs === null || typeof tabs !== 'object')
+    return cloned
+  for (const tab of Object.values(tabs as Record<string, unknown>)) {
+    if (tab === null || typeof tab !== 'object')
+      continue
+    const record = tab as { contentId?: unknown }
+    if (typeof record.contentId === 'string')
+      record.contentId = rewriteSessionContentId(record.contentId, parentId, childId)
+  }
+  return cloned
+}
+
 /**
  * Copy the parent's native right-Sidebar layout to the child, remapping the
- * envelope key. The surface (layout + minted id counter) is carried
- * verbatim: tab ids and pane ids are unique WITHIN one session's surface,
- * and the surface is only ever read back under its own session key.
+ * envelope key and any parent-scoped file tab `contentId`s. Tab ids and pane
+ * ids are unique WITHIN one session's surface, and the surface is only ever
+ * read back under its own session key.
  * @returns whether a layout was copied (false for a missing/corrupt parent
  * layout, an already-seeded child, or unavailable storage — never throws).
  */
@@ -95,13 +153,55 @@ export function copyNativeSidebarLayout(
     const surface = parsed?.bySession?.[parentId]
     if (surface === null || typeof surface !== 'object')
       return false
+    const remapped = remapSurfaceTabs(surface, parentId, childId)
     storage.setItem(childKey, JSON.stringify({
-bySession: { [childId]: surface },
-}))
+      bySession: { [childId]: remapped },
+    }))
     return true
   }
   catch {
     return false
+  }
+}
+
+/** Resolve the optional client workspaces service without requiring it in `inject`. */
+function workspacesOf(ctx: Context): SidebarWorkspacesService | undefined {
+  try {
+    const fromGet = typeof ctx.get === 'function'
+      ? ctx.get('workspaces' as never) as SidebarWorkspacesService | undefined
+      : undefined
+    return fromGet ?? ctx.workspaces
+  }
+  catch {
+    return ctx.workspaces
+  }
+}
+
+/**
+ * Mirror the parent's pinned state onto the forked child when the workspaces
+ * service is available. Best-effort and never throwing: pin failures must not
+ * fail the fork.
+ */
+export function inheritPinnedState(
+  ctx: Context,
+  parentId: string,
+  childId: string,
+): void {
+  if (parentId === childId)
+    return
+  try {
+    const workspaces = workspacesOf(ctx)
+    const pinned = workspaces?.list?.getSnapshot?.().pinnedSessionIds
+    if (!Array.isArray(pinned) || !pinned.includes(parentId))
+      return
+    if (typeof workspaces?.pinSession !== 'function')
+      return
+    void workspaces.pinSession(childId).catch((error) => {
+      console.error('[dsh-better-sidebar] fork pin inheritance failed:', error)
+    })
+  }
+  catch (error) {
+    console.error('[dsh-better-sidebar] fork pin inheritance failed:', error)
   }
 }
 
@@ -173,6 +273,7 @@ export function installForkInheritance(
       // Resolution fallback for callers without `onCreated`. Idempotent:
       // both halves skip a child that already received its inheritance.
       inherit(childId)
+      inheritPinnedState(ctx, parentId, childId)
       return childId
     })
   }
