@@ -1411,6 +1411,50 @@ export class SidebarStore {
   }
 
   /**
+   * Seed a forked child's state from its parent's, WITHOUT switching the
+   * on-screen session (fork sidebar inheritance — see
+   * `shell/fork-inherit.ts`). The parent's IN-MEMORY state wins when it was
+   * visited this run, because its persisted copy can lag one persist
+   * debounce behind the last change; the seed is written through
+   * immediately, so an eviction (or a reload) before the child is ever
+   * opened still finds it. The clone goes through {@link sanitizeState} —
+   * the same normalization a reload applies (diff tabs and landing lines
+   * drop, `revealed` clears) — so the child starts from exactly what the
+   * parent would restore from.
+   * @returns whether a state was seeded (false when the child already has
+   * one this run, the parent never had one, or both ids are the same).
+   */
+  seedFromSession(childId: string, parentId: string): boolean {
+    if (childId === parentId || this.bySession.has(childId))
+      return false
+    let source = this.snapshot.sessionId === parentId
+      ? this.snapshot.state
+      : this.bySession.get(parentId)
+    if (source === undefined) {
+      // A parent never visited this run: inherit only from a state it
+      // actually persisted. loadState would mint a fresh default pane id
+      // for a session that never had state, and seeding that phantom
+      // default buys nothing the child's own first load would not do.
+      let persisted: string | null = null
+      try {
+        persisted = localStorage.getItem(`${STORAGE_PREFIX}:${parentId}`)
+      }
+      catch {
+        return false
+      }
+      if (persisted === null)
+        return false
+      source = loadState(parentId)
+    }
+    const clean = sanitizeState(structuredClone(source))
+    if (clean === undefined)
+      return false
+    this.putSession(childId, clean)
+    this.writePersisted(childId, clean)
+    return true
+  }
+
+  /**
    * Record one session's state: refresh its recency and bound the map.
    * Every write to `bySession` goes through here, so the LRU order and the
    * `getSessionStates()` snapshot stay in step with the entries.

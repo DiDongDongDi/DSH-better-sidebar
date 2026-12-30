@@ -643,6 +643,25 @@ export interface SidebarSubagentCatalogEntry {
   name?: string
 }
 
+/** Options of the client sessions service's `fork` (mirror of `ISessions.fork`). */
+export interface SidebarForkOptions {
+  /** Source session to fork from. */
+  sessionId: string
+  /** Exact inclusive event boundary; omission selects the latest completed-turn prefix. */
+  atSeq?: number
+  /** Number an inherited durable title before resolving. */
+  increaseTitle?: boolean
+  /**
+   * Fires synchronously with the catalogued child id before the fork
+   * promise resolves (and before the optional rename). The fork sidebar
+   * inheritance hooks here to copy the parent's sidebar state before any
+   * caller can open the child (see `shell/fork-inherit.ts`).
+   */
+  onCreated?: (childId: string) => void
+  /** False refuses source migration; omission preserves the host default. */
+  allowMigration?: boolean
+}
+
 /** The client sessions service face (only the list feed is needed). */
 export interface SidebarSessionsService {
   list: {
@@ -660,7 +679,7 @@ export interface SidebarSessionsService {
    * failure). The Side Chat "save as new session" action uses this to
    * promote a hidden side thread into a top-level session.
    */
-  fork?: (opts: { sessionId: string, atSeq?: number, increaseTitle?: boolean }) => Promise<string>
+  fork?: (opts: SidebarForkOptions) => Promise<string>
   /**
    * Resolve the stable session binding of one listed session (mirror of the
    * runtime ISessions.binding); the saved-session rename uses the face's

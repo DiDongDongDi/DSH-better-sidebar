@@ -52,6 +52,7 @@ import { registerBottomToggle } from './shell/bottom-toggle.tsx'
 import { loadChunk, revalidateChunksOnReactivate, setChunkModuleSystem } from './shell/chunk-loader.ts'
 import { registerCloseWindow } from './shell/close-window.tsx'
 import { ContextDiagnosticsHost, createContextDiagnosticsHost, registerContextDiagnosticsUI } from './shell/context-diagnostics.tsx'
+import { installForkInheritance } from './shell/fork-inherit.ts'
 import { createFrameLoop } from './shell/frame-loop.ts'
 import { IconSideCardNav } from './shell/icons.tsx'
 import { registerImeGuard } from './shell/ime-guard.ts'
@@ -406,6 +407,14 @@ export function apply(ctx: Context): void {
   ctx.effect(
     () => () => { nativeSurface.dispose(); service.setSurface(undefined) },
     'dsh-better-sidebar: native right-Sidebar surface',
+  )
+  // Fork sidebar inheritance: sessions forked from now on open with the
+  // parent's sidebar — the native right column's layout and this plugin's
+  // bottom-workbench state (see shell/fork-inherit.ts). Installed as an
+  // effect so disposing the fiber unwraps `sessions.fork` again.
+  ctx.effect(
+    () => installForkInheritance(ctx, sidebarStore),
+    'dsh-better-sidebar: fork sidebar inheritance',
   )
   ctx.effect(
     () => registerContextDiagnosticsUI(ctx, diagnostics),
