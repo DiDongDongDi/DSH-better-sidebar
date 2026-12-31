@@ -1,12 +1,11 @@
 /**
  * Tab / Shift-Tab for list items in the markdown source editor.
  *
- * CommonMark only nests a list when the child's marker reaches the parent's
- * content column. Ordered items indent by one marker width (`1. ` / `10. ` are
- * 3 / 4 columns); unordered bullets (`- `) and task items indent by `TAB_COLS`
- * (4 spaces). The item's children move with it. An ordered item takes
- * the next number at the level it joins, and the run it left closes the gap
- * when the numbers were contiguous. Shift-Tab removes one level.
+ * Every list level indents by `TAB_COLS` (4 spaces), which clears both
+ * unordered (`- `) and ordered (`1. `, `10. `) markers in CommonMark. The
+ * item's children move with it. An ordered item takes the next number at the
+ * level it joins, and the run it left closes the gap when the numbers were
+ * contiguous. Shift-Tab removes one level.
  *
  * Fenced code and a leading YAML frontmatter block are not lists. A paragraph
  * is not either: Tab is left to the browser there, so focus can still leave
@@ -262,9 +261,8 @@ function resolveOrderedKind(item: ListLine, prev: ListLine | null): { kind: Orde
   return { kind: item.orderedKind, number: item.number }
 }
 
-/** Columns to add so this item's children clear its content column. */
-function levelWidth(item: ListLine): number {
-  if (item.ordered) return item.rawMarker.length + item.delimiter.length + 1
+/** Columns to add per indent level (uniform 4 spaces). */
+function levelWidth(_item: ListLine): number {
   return TAB_COLS
 }
 

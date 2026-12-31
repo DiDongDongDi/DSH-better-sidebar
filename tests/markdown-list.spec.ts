@@ -44,8 +44,8 @@ describe('markdown list indent', () => {
     const cursor = doc.length
     const next = press(doc, cursor)
     expect(next).toEqual({
-      doc: '1. 告警分发优化\n2. 故障处理一站式平台\n   1. ',
-      cursor: '1. 告警分发优化\n2. 故障处理一站式平台\n   1. '.length,
+      doc: '1. 告警分发优化\n2. 故障处理一站式平台\n    1. ',
+      cursor: '1. 告警分发优化\n2. 故障处理一站式平台\n    1. '.length,
       handled: true,
     })
   })
@@ -54,26 +54,26 @@ describe('markdown list indent', () => {
     const doc = '1. 告警分发优化\n2. 故障处理一站式平台\n'
     const cursor = at(doc, '2. ')
     const next = press(doc, cursor)
-    expect(next?.doc).toBe('1. 告警分发优化\n   1. 故障处理一站式平台\n')
+    expect(next?.doc).toBe('1. 告警分发优化\n    1. 故障处理一站式平台\n')
     expect(next?.doc[next.cursor]).toBe('故')
   })
 
   it('closes the gap left in a contiguous numbered run', () => {
     const doc = '1. a\n2. b\n3. c\n4. d\n'
     const next = press(doc, at(doc, '3. c'))
-    expect(next?.doc).toBe('1. a\n2. b\n   1. c\n3. d\n')
+    expect(next?.doc).toBe('1. a\n2. b\n    1. c\n3. d\n')
   })
 
   it('continues the number of an existing nested item', () => {
-    const doc = '1. a\n   1. existing\n2. b\n'
+    const doc = '1. a\n    1. existing\n2. b\n'
     const next = press(doc, at(doc, '2. b'))
-    expect(next?.doc).toBe('1. a\n   1. existing\n   2. b\n')
+    expect(next?.doc).toBe('1. a\n    1. existing\n    2. b\n')
   })
 
   it('indents children with the parent', () => {
-    const doc = '1. a\n2. b\n   - child\n3. c\n'
+    const doc = '1. a\n2. b\n    - child\n3. c\n'
     const next = press(doc, at(doc, '2. b'))
-    expect(next?.doc).toBe('1. a\n   1. b\n      - child\n2. c\n')
+    expect(next?.doc).toBe('1. a\n    1. b\n        - child\n2. c\n')
   })
 
   it('uses four columns once the marker itself is four wide', () => {
@@ -109,8 +109,8 @@ describe('markdown list indent', () => {
   it('round-trips Tab and Shift-Tab on the last item', () => {
     const doc = '1. a\n2. b\n3. c\n'
     const indented = press(doc, at(doc, '3. c'))
-    expect(indented?.doc).toBe('1. a\n2. b\n   1. c\n')
-    const back = press(indented!.doc, at(indented!.doc, '   1. c'), -1)
+    expect(indented?.doc).toBe('1. a\n2. b\n    1. c\n')
+    const back = press(indented!.doc, at(indented!.doc, '    1. c'), -1)
     expect(back?.doc).toBe(doc)
   })
 
@@ -122,7 +122,7 @@ describe('markdown list indent', () => {
     })
     const spec = markdownListIndent(state, 1)
     expect(spec).not.toBeNull()
-    expect(state.update(spec!).state.doc.toString()).toBe('1. a\n   1. b\n   2. c\n')
+    expect(state.update(spec!).state.doc.toString()).toBe('1. a\n    1. b\n    2. c\n')
   })
 
   it('does not consume Tab on a paragraph, in a fence, in frontmatter, or on indented code', () => {
@@ -131,7 +131,7 @@ describe('markdown list indent', () => {
     expect(press(fenced, at(fenced, '1. a'))).toBeNull()
     const fm = '---\n1. meta\n---\n1. real\n'
     expect(press(fm, at(fm, '1. meta'))).toBeNull()
-    expect(press(fm, at(fm, '1. real'))?.doc).toBe('---\n1. meta\n---\n   1. real\n')
+    expect(press(fm, at(fm, '1. real'))?.doc).toBe('---\n1. meta\n---\n    1. real\n')
     expect(press('    1. code\n', 4)).toBeNull()
   })
 
@@ -141,14 +141,14 @@ describe('markdown list indent', () => {
   })
 
   it('pads children when a renumbered marker grows a digit', () => {
-    const doc = '1. a\n   9. existing\n2. b\n   - kid\n'
+    const doc = '1. a\n    9. existing\n2. b\n    - kid\n'
     const next = press(doc, at(doc, '2. b'))
-    expect(next?.doc).toBe('1. a\n   9. existing\n   10. b\n       - kid\n')
+    expect(next?.doc).toBe('1. a\n    9. existing\n    10. b\n         - kid\n')
   })
   it('leaves an intentional number gap alone', () => {
     const doc = '1. a\n2. b\n10. c\n'
     const next = press(doc, at(doc, '2. b'))
-    expect(next?.doc).toBe('1. a\n   1. b\n10. c\n')
+    expect(next?.doc).toBe('1. a\n    1. b\n10. c\n')
   })
 
   it('outdents a bullet under its parent by one content column', () => {
@@ -163,7 +163,7 @@ describe('markdown list indent', () => {
 
     const alphaDoc = '2. 知识\n   a. 故障处理的知识没有沉淀下来\n'
     expect(press(alphaDoc, at(alphaDoc, '   a. '), -1)?.doc).toBe('2. 知识\n3. 故障处理的知识没有沉淀下来\n')
-    expect(press(alphaDoc, at(alphaDoc, '   a. '), 1)?.doc).toBe('2. 知识\n      1. 故障处理的知识没有沉淀下来\n')
+    expect(press(alphaDoc, at(alphaDoc, '   a. '), 1)?.doc).toBe('2. 知识\n       1. 故障处理的知识没有沉淀下来\n')
 
     const plainDoc = '    indented text\n'
     expect(press(plainDoc, at(plainDoc, '    indented'), -1)?.doc).toBe('indented text\n')
