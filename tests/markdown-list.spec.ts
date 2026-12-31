@@ -82,11 +82,22 @@ describe('markdown list indent', () => {
     expect(next?.doc).toBe('10. a\n    1. b\n')
   })
 
-  it('indents a bullet and a task by one marker', () => {
-    expect(press('- a\n- b\n', at('- a\n- b\n', '- b'))?.doc).toBe('- a\n  - b\n')
+  it('indents a bullet and a task by four spaces', () => {
+    expect(press('- a\n- b\n', at('- a\n- b\n', '- b'))?.doc).toBe('- a\n    - b\n')
     expect(press('- [ ] a\n- [x] b\n', at('- [ ] a\n- [x] b\n', '- [x] b'))?.doc).toBe(
-      '- [ ] a\n  - [x] b\n',
+      '- [ ] a\n    - [x] b\n',
     )
+  })
+
+  it('indents every selected bullet item by four spaces', () => {
+    const doc = '- a\n- b\n- c\n'
+    const state = EditorState.create({
+      doc,
+      selection: { anchor: at(doc, '- b'), head: at(doc, '- c') },
+    })
+    const spec = markdownListIndent(state, 1)
+    expect(spec).not.toBeNull()
+    expect(state.update(spec!).state.doc.toString()).toBe('- a\n    - b\n    - c\n')
   })
 
   it('outdents one level and takes the next number there', () => {

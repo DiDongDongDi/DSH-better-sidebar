@@ -2,9 +2,9 @@
  * Tab / Shift-Tab for list items in the markdown source editor.
  *
  * CommonMark only nests a list when the child's marker reaches the parent's
- * content column. Two spaces (the editor tab size) leave `1. ` a sibling, so
- * Tab indents by one marker width: `1. ` / `10. ` are 3 / 4 columns, `- ` and
- * a task item are 2. The item's children move with it. An ordered item takes
+ * content column. Ordered items indent by one marker width (`1. ` / `10. ` are
+ * 3 / 4 columns); unordered bullets (`- `) and task items indent by `TAB_COLS`
+ * (4 spaces). The item's children move with it. An ordered item takes
  * the next number at the level it joins, and the run it left closes the gap
  * when the numbers were contiguous. Shift-Tab removes one level.
  *
@@ -265,7 +265,7 @@ function resolveOrderedKind(item: ListLine, prev: ListLine | null): { kind: Orde
 /** Columns to add so this item's children clear its content column. */
 function levelWidth(item: ListLine): number {
   if (item.ordered) return item.rawMarker.length + item.delimiter.length + 1
-  return 2
+  return TAB_COLS
 }
 
 function fenceMask(lines: readonly string[]): boolean[] {
