@@ -165,6 +165,41 @@ describe('formatMarkdownDocument', () => {
     expect(formatMarkdownDocument(out)).toBe(expected)
   })
 
+  it('renumbers ordered lists per nesting level starting from 1', () => {
+    const input = [
+      '1. 机房/set 级别故障：',
+      '    2. 一眼看出是否存在漏切切错的情况',
+      '        1. http://localhost:5174/alarm/set-switch?tab=current',
+      '        2. 一个机房+切换资源的当前切换状态的表格',
+      '    3. 支持一键全局切走一个机房，无论当前是何种状态',
+      '        4. 切对的不操作',
+      '        5. 切错的回切后再切换',
+      '        6. 未切的发起切换',
+      '2. 单机/母机故障：',
+      '    5. 自动检查故障的单机/母机的流量是否有剔除',
+      '    6. 支持一键剔除',
+    ].join('\n')
+
+    const expected = [
+      '1. 机房/set 级别故障：',
+      '    1. 一眼看出是否存在漏切切错的情况',
+      '        1. http://localhost:5174/alarm/set-switch?tab=current',
+      '        2. 一个机房+切换资源的当前切换状态的表格',
+      '    2. 支持一键全局切走一个机房，无论当前是何种状态',
+      '        1. 切对的不操作',
+      '        2. 切错的回切后再切换',
+      '        3. 未切的发起切换',
+      '2. 单机/母机故障：',
+      '    1. 自动检查故障的单机/母机的流量是否有剔除',
+      '    2. 支持一键剔除',
+      '',
+    ].join('\n')
+
+    const out = formatMarkdownDocument(input)
+    expect(out).toBe(expected)
+    expect(formatMarkdownDocument(out)).toBe(expected)
+  })
+
   it('maps cursor offset across formatting changes safely', () => {
     const oldText = '##   标题\n正文内容'
     const newText = '## 标题\n\n正文内容\n'

@@ -165,7 +165,7 @@ function leadingIndentCols(ws: string): number {
   return col
 }
 
-function formatInlineBlockPrefix(line: string, indentOverride?: string): string {
+function formatInlineBlockPrefix(line: string, indentOverride?: string, orderedNumOverride?: string): string {
   const heading = line.match(ATX_HEADING_RE)
   if (heading !== null) {
     const hashes = heading[1] ?? '#'
@@ -193,7 +193,7 @@ function formatInlineBlockPrefix(line: string, indentOverride?: string): string 
   const ol = line.match(ORDERED_LIST_RE)
   if (ol !== null) {
     const indent = indentOverride ?? (ol[1] ?? '')
-    const num = ol[2] ?? '1.'
+    const num = orderedNumOverride ?? (ol[2] ?? '1.')
     const rest = ol[4] ?? ''
     return `${indent}${num} ${trimTrailingWhitespace(rest)}`
   }
@@ -201,16 +201,28 @@ function formatInlineBlockPrefix(line: string, indentOverride?: string): string 
   return trimTrailingWhitespace(line)
 }
 
-function matchListIndent(line: string): string | null {
+interface MatchedListLine {
+  indent: string
+  ordered: boolean
+  delimiter: '.' | ')'
+}
+
+function matchListLine(line: string): MatchedListLine | null {
   const task = line.match(TASK_LIST_RE)
   if (task !== null)
-    return task[1] ?? ''
+    return { indent: task[1] ?? '', ordered: false, delimiter: '.' }
   const ul = line.match(UNORDERED_LIST_RE)
   if (ul !== null)
-    return ul[1] ?? ''
+    return { indent: ul[1] ?? '', ordered: false, delimiter: '.' }
   const ol = line.match(ORDERED_LIST_RE)
-  if (ol !== null)
-    return ol[1] ?? ''
+  if (ol !== null) {
+    const marker = ol[2] ?? '1.'
+    return {
+      indent: ol[1] ?? '',
+      ordered: true,
+      delimiter: marker.endsWith(')') ? ')' : '.',
+    }
+  }
   return null
 }
 
@@ -278,6 +290,11 @@ export function formatMarkdownDocument(text: string): string {
   let fenceQuoteDepth = 0
   let inMath = false
   let listIndentStack: number[] = []
+  let orderedCounters: number[] = []
+  const resetListState = (): void => {
+    listIndentStack = []
+    orderedCounters = []
+  }
 
   const countQuoteDepth = (prefix: string): number => {
     let depth = 0
@@ -337,7 +354,7 @@ export function formatMarkdownDocument(text: string): string {
     // 5. Fenced code block start.
     const fenceOpen = line.match(FENCE_OPEN_RE)
     if (fenceOpen !== null) {
-      listIndentStack = []
+      resetListState()
       const openPrefix = fenceOpen[1] ?? ''
       const openMarker = fenceOpen[2] ?? '```'
       fenceQuoteDepth = countQuoteDepth(openPrefix)
@@ -353,7 +370,7 @@ export function formatMarkdownDocument(text: string): string {
 
     // 6. Block math start (`$$` on its own line).
     if (MATH_FENCE_RE.test(line)) {
-      listIndentStack = []
+      resetListState()
       pushBlankIfNeeded(out)
       inMath = true
       out.push('$$')
@@ -367,7 +384,7 @@ export function formatMarkdownDocument(text: string): string {
       && isTableCandidateLine(line)
       && isTableSeparatorLine(nextLine)
     ) {
-      listIndentStack = []
+      resetListState()
       const tableLines: string[] = [line, nextLine]
       let j = i + 2
       while (j < rawLines.length) {
@@ -387,7 +404,7 @@ export function formatMarkdownDocument(text: string): string {
 
     // 8. Blockquote line.
     if (/^\s*>/.test(line)) {
-      listIndentStack = []
+      resetListState()
       out.push(formatBlockquoteLine(line))
       i++
       continue
@@ -397,7 +414,7 @@ export function formatMarkdownDocument(text: string): string {
     // whitespace after `#` so Obsidian `#tag` tokens are never altered.
     const headingMatch = line.match(ATX_HEADING_RE)
     if (headingMatch !== null) {
-      listIndentStack = []
+      resetListState()
       pushBlankIfNeeded(out)
       const hashes = headingMatch[1] ?? '#'
       const content = (headingMatch[3] ?? '').trim()
@@ -411,7 +428,7 @@ export function formatMarkdownDocument(text: string): string {
     // 10. Thematic break (`---`, `***`, `___`) when preceded by blank/start
     // (avoiding Setext heading underlines).
     if (THEMATIC_BREAK_RE.test(line) && (out.length === 0 || out[out.length - 1] === '')) {
-      listIndentStack = []
+      resetListState()
       pushBlankIfNeeded(out)
       out.push(line.trim())
       if (nextLine !== undefined && nextLine.trim() !== '')
@@ -421,15 +438,28 @@ export function formatMarkdownDocument(text: string): string {
     }
 
     // 11. Lists & normal paragraphs.
-    const listIndent = matchListIndent(line)
-    if (listIndent !== null) {
-      const cols = leadingIndentCols(listIndent)
-      while (listIndentStack.length > 0 && (listIndentStack[listIndentStack.length - 1] ?? 0) > cols)
+    const listMatch = matchListLine(line)
+    if (listMatch !== null) {
+      const cols = leadingIndentCols(listMatch.indent)
+      while (listIndentStack.length > 0 && (listIndentStack[listIndentStack.length - 1] ?? 0) > cols) {
         listIndentStack.pop()
-      if (listIndentStack.length === 0 || (listIndentStack[listIndentStack.length - 1] ?? 0) < cols)
+        orderedCounters.pop()
+      }
+      if (listIndentStack.length === 0 || (listIndentStack[listIndentStack.length - 1] ?? 0) < cols) {
         listIndentStack.push(cols)
+        orderedCounters.push(0)
+      }
       const depth = listIndentStack.length - 1
-      out.push(formatInlineBlockPrefix(line, INDENT_SPACES.repeat(depth)))
+      let orderedNumOverride: string | undefined
+      if (listMatch.ordered) {
+        const nextNum = (orderedCounters[depth] ?? 0) + 1
+        orderedCounters[depth] = nextNum
+        orderedNumOverride = `${nextNum}${listMatch.delimiter}`
+      }
+      else {
+        orderedCounters[depth] = 0
+      }
+      out.push(formatInlineBlockPrefix(line, INDENT_SPACES.repeat(depth), orderedNumOverride))
       i++
       continue
     }
@@ -443,7 +473,7 @@ export function formatMarkdownDocument(text: string): string {
         i++
         continue
       }
-      listIndentStack = []
+      resetListState()
     }
 
     out.push(formatInlineBlockPrefix(line))
