@@ -132,6 +132,39 @@ describe('formatMarkdownDocument', () => {
     expect(formatMarkdownDocument('   \n  ')).toBe('')
   })
 
+  it('normalizes nested list indentation (2-space, 3-space, tabs) to 4 spaces per level idempotently', () => {
+    const input = [
+      '- 一级无序',
+      '  - 二级无序',
+      '    - [X] 三级任务',
+      '  - 二级无序 B',
+      '',
+      '1. 一级有序',
+      '   1. 二级有序',
+      '\t\t- 三级 Tab 缩进',
+      '   2. 二级有序 B',
+      '2. 一级有序 B',
+    ].join('\n')
+
+    const expected = [
+      '- 一级无序',
+      '    - 二级无序',
+      '        - [x] 三级任务',
+      '    - 二级无序 B',
+      '',
+      '1. 一级有序',
+      '    1. 二级有序',
+      '        - 三级 Tab 缩进',
+      '    2. 二级有序 B',
+      '2. 一级有序 B',
+      '',
+    ].join('\n')
+
+    const out = formatMarkdownDocument(input)
+    expect(out).toBe(expected)
+    expect(formatMarkdownDocument(out)).toBe(expected)
+  })
+
   it('maps cursor offset across formatting changes safely', () => {
     const oldText = '##   标题\n正文内容'
     const newText = '## 标题\n\n正文内容\n'

@@ -151,7 +151,21 @@ function formatBlockquoteLine(line: string): string {
   return `${prefix} ${formatInlineBlockPrefix(cleaned)}`
 }
 
-function formatInlineBlockPrefix(line: string): string {
+const INDENT_SPACES = '    '
+const TAB_WIDTH = 4
+
+function leadingIndentCols(ws: string): number {
+  let col = 0
+  for (let i = 0; i < ws.length; i++) {
+    if (ws[i] === '\t')
+      col += TAB_WIDTH - (col % TAB_WIDTH)
+    else
+      col += 1
+  }
+  return col
+}
+
+function formatInlineBlockPrefix(line: string, indentOverride?: string): string {
   const heading = line.match(ATX_HEADING_RE)
   if (heading !== null) {
     const hashes = heading[1] ?? '#'
@@ -161,7 +175,7 @@ function formatInlineBlockPrefix(line: string): string {
 
   const task = line.match(TASK_LIST_RE)
   if (task !== null) {
-    const indent = task[1] ?? ''
+    const indent = indentOverride ?? (task[1] ?? '')
     const marker = task[2] ?? '-'
     const check = (task[3] ?? ' ').toLowerCase()
     const rest = task[5] ?? ''
@@ -170,7 +184,7 @@ function formatInlineBlockPrefix(line: string): string {
 
   const ul = line.match(UNORDERED_LIST_RE)
   if (ul !== null) {
-    const indent = ul[1] ?? ''
+    const indent = indentOverride ?? (ul[1] ?? '')
     const marker = ul[2] ?? '-'
     const rest = ul[4] ?? ''
     return `${indent}${marker} ${trimTrailingWhitespace(rest)}`
@@ -178,13 +192,26 @@ function formatInlineBlockPrefix(line: string): string {
 
   const ol = line.match(ORDERED_LIST_RE)
   if (ol !== null) {
-    const indent = ol[1] ?? ''
+    const indent = indentOverride ?? (ol[1] ?? '')
     const num = ol[2] ?? '1.'
     const rest = ol[4] ?? ''
     return `${indent}${num} ${trimTrailingWhitespace(rest)}`
   }
 
   return trimTrailingWhitespace(line)
+}
+
+function matchListIndent(line: string): string | null {
+  const task = line.match(TASK_LIST_RE)
+  if (task !== null)
+    return task[1] ?? ''
+  const ul = line.match(UNORDERED_LIST_RE)
+  if (ul !== null)
+    return ul[1] ?? ''
+  const ol = line.match(ORDERED_LIST_RE)
+  if (ol !== null)
+    return ol[1] ?? ''
+  return null
 }
 
 function detectEol(text: string): '\r\n' | '\n' {
@@ -250,6 +277,7 @@ export function formatMarkdownDocument(text: string): string {
   let fenceLen = 0
   let fenceQuoteDepth = 0
   let inMath = false
+  let listIndentStack: number[] = []
 
   const countQuoteDepth = (prefix: string): number => {
     let depth = 0
@@ -309,6 +337,7 @@ export function formatMarkdownDocument(text: string): string {
     // 5. Fenced code block start.
     const fenceOpen = line.match(FENCE_OPEN_RE)
     if (fenceOpen !== null) {
+      listIndentStack = []
       const openPrefix = fenceOpen[1] ?? ''
       const openMarker = fenceOpen[2] ?? '```'
       fenceQuoteDepth = countQuoteDepth(openPrefix)
@@ -324,6 +353,7 @@ export function formatMarkdownDocument(text: string): string {
 
     // 6. Block math start (`$$` on its own line).
     if (MATH_FENCE_RE.test(line)) {
+      listIndentStack = []
       pushBlankIfNeeded(out)
       inMath = true
       out.push('$$')
@@ -337,6 +367,7 @@ export function formatMarkdownDocument(text: string): string {
       && isTableCandidateLine(line)
       && isTableSeparatorLine(nextLine)
     ) {
+      listIndentStack = []
       const tableLines: string[] = [line, nextLine]
       let j = i + 2
       while (j < rawLines.length) {
@@ -356,6 +387,7 @@ export function formatMarkdownDocument(text: string): string {
 
     // 8. Blockquote line.
     if (/^\s*>/.test(line)) {
+      listIndentStack = []
       out.push(formatBlockquoteLine(line))
       i++
       continue
@@ -365,6 +397,7 @@ export function formatMarkdownDocument(text: string): string {
     // whitespace after `#` so Obsidian `#tag` tokens are never altered.
     const headingMatch = line.match(ATX_HEADING_RE)
     if (headingMatch !== null) {
+      listIndentStack = []
       pushBlankIfNeeded(out)
       const hashes = headingMatch[1] ?? '#'
       const content = (headingMatch[3] ?? '').trim()
@@ -378,6 +411,7 @@ export function formatMarkdownDocument(text: string): string {
     // 10. Thematic break (`---`, `***`, `___`) when preceded by blank/start
     // (avoiding Setext heading underlines).
     if (THEMATIC_BREAK_RE.test(line) && (out.length === 0 || out[out.length - 1] === '')) {
+      listIndentStack = []
       pushBlankIfNeeded(out)
       out.push(line.trim())
       if (nextLine !== undefined && nextLine.trim() !== '')
@@ -387,6 +421,31 @@ export function formatMarkdownDocument(text: string): string {
     }
 
     // 11. Lists & normal paragraphs.
+    const listIndent = matchListIndent(line)
+    if (listIndent !== null) {
+      const cols = leadingIndentCols(listIndent)
+      while (listIndentStack.length > 0 && (listIndentStack[listIndentStack.length - 1] ?? 0) > cols)
+        listIndentStack.pop()
+      if (listIndentStack.length === 0 || (listIndentStack[listIndentStack.length - 1] ?? 0) < cols)
+        listIndentStack.push(cols)
+      const depth = listIndentStack.length - 1
+      out.push(formatInlineBlockPrefix(line, INDENT_SPACES.repeat(depth)))
+      i++
+      continue
+    }
+
+    if (listIndentStack.length > 0) {
+      const leadingWs = line.match(/^[ \t]*/)?.[0] ?? ''
+      const cols = leadingIndentCols(leadingWs)
+      if (cols > 0) {
+        const depth = listIndentStack.length
+        out.push(`${INDENT_SPACES.repeat(depth)}${trimTrailingWhitespace(line.slice(leadingWs.length))}`)
+        i++
+        continue
+      }
+      listIndentStack = []
+    }
+
     out.push(formatInlineBlockPrefix(line))
     i++
   }
