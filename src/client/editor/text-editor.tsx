@@ -94,6 +94,7 @@ import css from './editor.module.css'
 import { HtmlPreviewFrame } from './html-preview-frame.tsx'
 import { languageForPath } from './lang.ts'
 import { LargeFileView } from './large-file-view.tsx'
+import { createMarkdownArrowExtension } from './markdown-arrow.ts'
 import { MarkdownFontStepper } from './markdown-font-stepper.tsx'
 import { MarkdownTableMenu, type MarkdownTableMenuState } from './markdown-table-menu.tsx'
 import { useMarkdownFontSize } from './markdown-font.ts'
@@ -711,6 +712,7 @@ export function TextEditor(props: FileViewerProps & TextEditorSelectionProps) {
           : []),
         ...(markdown
           ? [
+              createMarkdownArrowExtension(),
               createMarkdownImagePasteExtension({
                 getScope: () => scope,
                 getImageDir: () => props.store.getSnapshot().prefs.markdownImageDir,
